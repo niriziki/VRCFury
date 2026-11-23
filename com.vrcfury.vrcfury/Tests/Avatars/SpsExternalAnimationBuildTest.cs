@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using nadena.dev.modular_avatar.core;
@@ -43,6 +44,23 @@ namespace VF.Tests {
             if (plugMesh != null) Object.DestroyImmediate(plugMesh);
             if (plugMat != null) Object.DestroyImmediate(plugMat);
             if (swapMat != null) Object.DestroyImmediate(swapMat);
+        }
+
+        private static IEnumerable<string> BlendParameters(AnimatorController controller) {
+            IEnumerable<string> FromMotion(Motion motion) {
+                if (!(motion is BlendTree tree)) yield break;
+                yield return tree.blendParameter;
+                yield return tree.blendParameterY;
+                foreach (var child in tree.children) {
+                    yield return child.directBlendParameter;
+                    foreach (var name in FromMotion(child.motion)) yield return name;
+                }
+            }
+            IEnumerable<string> FromStateMachine(AnimatorStateMachine stateMachine) {
+                return stateMachine.states.SelectMany(s => FromMotion(s.state.motion))
+                    .Concat(stateMachine.stateMachines.SelectMany(s => FromStateMachine(s.stateMachine)));
+            }
+            return controller.layers.SelectMany(layer => FromStateMachine(layer.stateMachine));
         }
 
         [Test]
@@ -132,6 +150,8 @@ namespace VF.Tests {
             Assert.That(enabledParameters, Has.Length.EqualTo(1), "Animated Toggle does not drive the plug's SPS Enabled parameter");
             Assert.That(((AnimatorController)fx).parameters.Select(p => p.name), Does.Contain(enabledParameters[0]),
                 "the SPS Enabled parameter driven by Animated Toggle does not exist in the merged FX");
+            Assert.That(BlendParameters((AnimatorController)fx), Does.Contain(enabledParameters[0]),
+                "nothing in the merged FX reads the SPS Enabled parameter driven by Animated Toggle");
             Assert.That(bindings, Does.Contain((plugPath, typeof(SkinnedMeshRenderer), "material._SPS_Blendshape0")),
                 "SPS blendshape was not remapped to its material property");
 
