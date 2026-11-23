@@ -16,9 +16,9 @@ namespace VF.Plugin.Passes {
     /// only become reachable after Modular Avatar merges them. This pass runs after
     /// MA and feeds the merged clips that target a plug or its renderer through the
     /// unmodified upstream rewrite (BakeHapticPlugsService.RewriteClipForSps) via a
-    /// temporary VFClip, so Animated Toggle, resolver propagation, renderer-type
-    /// retargeting, SPS blendshape remapping and material-swap patching also work
-    /// for animations SPS did not create.
+    /// temporary VFClip, so Animated Toggle, renderer-type retargeting, SPS
+    /// blendshape remapping and material-swap patching also work for animations
+    /// SPS did not create.
     /// </summary>
     internal class SpsExternalAnimationRewritePass : Pass<SpsExternalAnimationRewritePass> {
         public override string DisplayName => "SPS External Animation Rewrite";
@@ -33,6 +33,9 @@ namespace VF.Plugin.Passes {
 
             var animatorServices = context.Extension<AnimatorServicesContext>();
             var remapper = animatorServices.ObjectPathRemapper;
+            var renames = spsCtx.ParameterRenames;
+            string GetParameterName(string name) =>
+                renames != null && renames.TryGetValue(name, out var renamed) ? renamed : name;
 
             foreach (var rewrite in rewrites) {
                 // MA passes running between SPS and this pass (e.g. Replace Object)
@@ -61,7 +64,8 @@ namespace VF.Plugin.Passes {
                         clip,
                         targets,
                         bridge => bake.RewriteClipForSps(bridge, rewrite),
-                        obj => remapper.GetVirtualPathForObject((GameObject)obj)
+                        obj => remapper.GetVirtualPathForObject((GameObject)obj),
+                        GetParameterName
                     );
                 }
             }
@@ -74,13 +78,16 @@ namespace VF.Plugin.Passes {
         /// the clip) are copied into a temporary VFClip bound to the live objects,
         /// <paramref name="rewriteVfClip"/> is applied, and the result replaces the
         /// copied curves, with objects translated back to clip paths via
-        /// <paramref name="getVirtualPath"/>.
+        /// <paramref name="getVirtualPath"/>. Animator parameter curves the rewrite
+        /// adds are written back under the name <paramref name="getParameterName"/>
+        /// gives them in the merged controller.
         /// </summary>
         internal static void RewriteVirtualClip(
             VirtualClip clip,
             IReadOnlyDictionary<string, VFGameObject> targets,
             Action<VFClip> rewriteVfClip,
-            Func<VFGameObject, string> getVirtualPath
+            Func<VFGameObject, string> getVirtualPath,
+            Func<string, string> getParameterName = null
         ) {
             var bridge = VFClip.Create();
             var importedFloat = new List<EditorCurveBinding>();
@@ -141,7 +148,13 @@ namespace VF.Plugin.Passes {
             foreach (var binding in importedFloat) clip.SetFloatCurve(binding, null);
             foreach (var binding in importedObject) clip.SetObjectCurve(binding, null);
             foreach (var (binding, curve) in bridge.GetAllCurves()) {
-                if (binding.target == null) continue;
+                if (binding.target == null) {
+                    if (curve.IsFloat && binding.GetPropType() == EditorCurveBindingType.Aap) {
+                        var name = getParameterName?.Invoke(binding.propertyName) ?? binding.propertyName;
+                        clip.SetFloatCurve(EditorCurveBinding.FloatCurve("", typeof(Animator), name), curve.FloatCurve);
+                    }
+                    continue;
+                }
                 var finalBinding = ResolveWriteBackBinding(binding, curve.IsFloat, importedBindings, getVirtualPath);
                 if (curve.IsFloat) {
                     clip.SetFloatCurve(finalBinding, curve.FloatCurve);

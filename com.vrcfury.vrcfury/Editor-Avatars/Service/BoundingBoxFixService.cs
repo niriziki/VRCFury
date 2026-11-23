@@ -11,7 +11,7 @@ using VF.Utils;
 namespace VF.Service {
     [VFService]
     internal class BoundingBoxFixService {
-        private const float MaxStepSizeInMeters = 5f;
+        private const float MaxStepSizeInMeters = 1f;
         [VFAutowired] private readonly GlobalsService globals;
         private VFGameObject avatarObject => globals.avatarObject;
 
@@ -54,7 +54,7 @@ namespace VF.Service {
             if (renderer == null) return;
 
             var usesLights = renderer.sharedMaterials.Any(mat =>
-                DpsConfigurer.IsDps(mat) || TpsConfigurer.IsTps(mat));
+                DpsUtils.IsDps(mat) || TpsUtils.IsTps(mat));
             if (usesLights) return;
 
             if (renderer is SkinnedMeshRenderer skin) {

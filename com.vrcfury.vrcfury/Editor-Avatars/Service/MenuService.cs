@@ -16,11 +16,15 @@ namespace VF.Service {
         private MenuManager _menu;
         public MenuManager GetMenu() {
             if (_menu == null) {
+                var origMenu = avatarOutput.GetAvatarMenu();
+                if (globals.useOriginalAssets && origMenu != null) {
+                    _menu = new MenuManager(origMenu, () => globals.currentMenuSortPosition);
+                    return _menu;
+                }
                 var menu = VrcfObjectFactory.Create<VRCExpressionsMenu>();
                 var initializing = true;
                 _menu = new MenuManager(menu, () => initializing ? 0 : globals.currentMenuSortPosition);
 
-                var origMenu = avatarOutput.GetAvatarMenu();
                 if (origMenu != null) _menu.MergeMenu(origMenu);
 
                 avatarOutput.SetAvatarMenu(menu);

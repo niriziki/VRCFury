@@ -14,11 +14,35 @@ using Object = UnityEngine.Object;
 namespace VF.Inspector {
 
     internal static class VRCFuryEditorUtils {
+        public static IVisualElementScheduledItem ScheduleSafe(this VisualElement element, Action callback) {
+            IVisualElementScheduledItem scheduled = null;
+            scheduled = element.schedule.Execute(() => {
+                try {
+                    callback();
+                } catch (Exception e) {
+                    // Let Unity finish updating bindings, and avoid retrying a broken timer forever.
+                    scheduled.Pause();
+                    UnityEngine.Debug.LogException(e);
+                }
+            });
+            return scheduled;
+        }
+
+        private static void RefreshWhenChanged(VisualElement element, Action callback, float interval) {
+            var version = EditorChanges.Version;
+            element.ScheduleSafe(() => {
+                if (version == EditorChanges.Version) return;
+                version = EditorChanges.Version;
+                callback();
+            }).Every((long)(interval * 1000));
+        }
+
         public static VisualElement List(
             SerializedProperty list,
             Action onPlus = null,
             Func<VisualElement> onEmpty = null,
-            Func<SerializedProperty, int, VisualElement> renderItem = null
+            Func<SerializedProperty, int, VisualElement> renderItem = null,
+            int max = int.MaxValue
         ) {
             var output = new VisualElement();
             output.AddToClassList("vfList");
@@ -31,6 +55,7 @@ namespace VF.Inspector {
             }
 
             void OnClickPlus() {
+                if (list.arraySize >= max) return;
                 if (onPlus != null) {
                     onPlus();
                 } else {
@@ -205,6 +230,24 @@ namespace VF.Inspector {
             buttons.Add(subtract);
 #endif
             return output;
+        }
+
+        public static VisualElement CheckboxPair(SerializedProperty first, string firstLabel, SerializedProperty second, string secondLabel) {
+            var row = new VisualElement().Row();
+            void Add(SerializedProperty value, SerializedProperty other, string label) {
+                var toggle = new Toggle { name = label };
+                toggle.SetValueWithoutNotify(value.boolValue);
+                toggle.TrackProperty(value, p => toggle.SetValueWithoutNotify(p.boolValue));
+                toggle.RegisterValueChangedCallback(evt => {
+                    value.boolValue = evt.newValue;
+                    if (!evt.newValue) other.boolValue = true;
+                    value.serializedObject.ApplyModifiedProperties();
+                });
+                row.Add(BetterProp(null, label, fieldOverride: toggle).PaddingRight(5));
+            }
+            Add(first, second, firstLabel);
+            Add(second, first, secondLabel);
+            return row;
         }
 
         public static SerializedProperty AddToList(SerializedProperty list, Action<SerializedProperty> doWith = null) {
@@ -457,10 +500,57 @@ namespace VF.Inspector {
             var watched = prop.isArray && prop.propertyType != SerializedPropertyType.String
                 ? prop.FindPropertyRelative("Array.size") : prop;
             var watcher = new VisualElement();
-            watcher.RegisterCallback<AttachToPanelEvent>(evt =>
-                watcher.TrackPropertyValue(watched, property => changed()));
+            if (watched.propertyPath.Contains(".Array.data[")) {
+                // Older Unity cannot unregister a property tracker after its array element
+                // is deleted. Track the object instead and resolve the property on each change.
+                // This was fixed (no longer requiring this workaround) between 2022.3.6 and 2022.3.22
+                var serialized = watched.serializedObject;
+                var path = watched.propertyPath;
+                watcher.RegisterCallback<AttachToPanelEvent>(_ => {
+                    var hash = serialized.FindProperty(path)?.contentHash;
+                    watcher.TrackSerializedObjectValue(serialized, _ => {
+                        var current = serialized.FindProperty(path);
+                        if (current == null) return;
+                        var currentHash = current.contentHash;
+                        if (currentHash == hash) return;
+                        hash = currentHash;
+                        changed();
+                    });
+                });
+            } else {
+                watcher.RegisterCallback<AttachToPanelEvent>(_ =>
+                    watcher.TrackPropertyValue(watched, _ => changed()));
+            }
             watcher.RegisterCallback<DetachFromPanelEvent>(_ => watcher.Unbind());
             return watcher;
+        }
+
+        // Keep manual UI synchronization on a separate tracker so rebinding the owner
+        // does not replace its property tracking with Unity's field binding.
+        public static void TrackProperty(this VisualElement owner, SerializedProperty prop, Action<SerializedProperty> changed) {
+            owner.Add(OnChange(prop, () => changed(prop)));
+        }
+
+        public static void TrackEditorChanges(this VisualElement owner, Action changed) {
+            var version = EditorChanges.Version;
+            IVisualElementScheduledItem pending = null;
+            void Refresh() {
+                if (pending != null || version == EditorChanges.Version) return;
+                pending = owner.ScheduleSafe(() => {
+                    pending = null;
+                    version = EditorChanges.Version;
+                    changed();
+                });
+            }
+            owner.RegisterCallback<AttachToPanelEvent>(_ => {
+                EditorChanges.OnChanged += Refresh;
+                Refresh();
+            });
+            owner.RegisterCallback<DetachFromPanelEvent>(_ => {
+                EditorChanges.OnChanged -= Refresh;
+                pending?.Pause();
+                pending = null;
+            });
         }
         
         public static VisualElement RefreshOnTrigger(Func<VisualElement> content, SerializedObject obj, out Action triggerRefresh) {
@@ -490,23 +580,21 @@ namespace VF.Inspector {
             return container;
         }
 
+        public const float MinNormalFloat = 1.17549435e-38f;
+
+        // Animator evaluation can flush subnormals to zero. Step through normal floats and zero.
         private static float NextFloat(float input, int offset) {
             if (float.IsNaN(input) || float.IsPositiveInfinity(input) || float.IsNegativeInfinity(input))
                 return input;
 
-            var bytes = BitConverter.GetBytes(input);
-            var bits = BitConverter.ToInt32(bytes, 0);
-
-            if (input > 0) {
-                bits += offset;
-            } else if (input < 0) {
-                bits -= offset;
-            } else if (input == 0) {
-                return (offset > 0) ? float.Epsilon : -float.Epsilon;
-            }
-
-            bytes = BitConverter.GetBytes(bits);
-            return BitConverter.ToSingle(bytes, 0);
+            const int minNormalBits = 0x00800000;
+            var bits = BitConverter.SingleToInt32Bits(input);
+            var magnitude = bits & int.MaxValue;
+            if (magnitude == 0) return offset > 0 ? MinNormalFloat : -MinNormalFloat;
+            var step = bits < 0 ? -offset : offset;
+            var next = magnitude + step;
+            if (next < minNormalBits) next = step > 0 ? minNormalBits : 0;
+            return BitConverter.Int32BitsToSingle(next | (bits & int.MinValue));
         }
 
         public static float NextFloatUp(float input) {
@@ -552,7 +640,7 @@ namespace VF.Inspector {
             el.Add(new Image {
                 image = EditorGUIUtility.FindTexture("_Help"),
                 scaleMode = ScaleMode.ScaleToFit
-            });
+            }.FlexShrink(0));
             el.Add(WrappedLabel(message).FlexGrow(1));
             return el;
         }
@@ -578,7 +666,7 @@ namespace VF.Inspector {
                     }
                 }
                 Update();
-                holder.schedule.Execute(Update).Every((long)(interval * 1000));
+                RefreshWhenChanged(holder, Update, interval);
                 return holder;
             }
 
@@ -615,7 +703,7 @@ namespace VF.Inspector {
                 }
 
                 Update();
-                label.schedule.Execute(Update).Every((long)(interval * 1000));
+                RefreshWhenChanged(label, Update, interval);
             }
 
             return el;

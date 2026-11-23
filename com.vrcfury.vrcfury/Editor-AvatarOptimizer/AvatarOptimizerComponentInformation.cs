@@ -8,13 +8,6 @@ namespace VF.Integration.AvatarOptimizer {
      * so they cannot be removed before Avatar Optimizer's Optimizing phase. Registering them here keeps
      * Avatar Optimizer from treating them as unknown components, which would degrade its optimization.
      */
-    [ComponentInformation(typeof(VRCFurySpsGreenScreenFix))]
-    internal class VRCFurySpsGreenScreenFixInformation : ComponentInformation<VRCFurySpsGreenScreenFix> {
-        protected override void CollectDependency(VRCFurySpsGreenScreenFix component, ComponentDependencyCollector collector) {
-            collector.AddDependency(component, component.transform).EvenIfDependantDisabled();
-        }
-    }
-
     [ComponentInformation(typeof(VRCFurySocketGizmo))]
     internal class VRCFurySocketGizmoInformation : ComponentInformation<VRCFurySocketGizmo> {
         protected override void CollectDependency(VRCFurySocketGizmo component, ComponentDependencyCollector collector) {

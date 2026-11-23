@@ -1,12 +1,24 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using UnityEngine;
+using VF.Component;
 using VF.Utils;
 
 namespace VF.Builder.Haptics {
-    /** Automatically finds the renderer to use for a plug */
+    /** Resolves a plug's configured or automatically selected renderers. */
     internal static class PlugRendererFinder {
-        public static IImmutableList<Renderer> GetAutoRenderer(VFGameObject obj, bool newSearchAlgo) {
+        public static ICollection<Renderer> GetRenderers(VRCFuryHapticPlug plug) {
+            var renderers = new List<Renderer>();
+            if (plug.autoRenderer) {
+                renderers.AddRange(GetAutoRenderer(plug.owner(), !plug.useLegacyRendererFinder));
+            } else {
+                renderers.AddRange(plug.configureTpsMesh.Where(r => r != null));
+            }
+            return renderers;
+        }
+
+        private static IImmutableList<Renderer> GetAutoRenderer(VFGameObject obj, bool newSearchAlgo) {
             if (newSearchAlgo) {
                 var current = obj;
 
@@ -18,10 +30,11 @@ namespace VF.Builder.Haptics {
                         return ImmutableList<Renderer>.Empty;
                     }
 
+                    var children = current.GetSelfAndAllChildren().ToImmutableHashSet();
                     var bestRenderer = current.uploadRoots
                         .SelectMany(root => root.GetComponentsInSelfAndChildren<Renderer>())
                         .Where(r => !r.owner().IsSameOrChildOf(current))
-                        .Select(r => (r, GetVertsWeightedToBone(r, current)))
+                        .Select(r => (r, GetVertsWeightedToBone(r, children)))
                         .Where(pair => pair.Item2 > 0)
                         .OrderByDescending(pair => pair.Item2)
                         .Select(pair => pair.Item1)
@@ -42,7 +55,7 @@ namespace VF.Builder.Haptics {
         }
 
         private static IImmutableList<Renderer> GetAutoRendererInner(VFGameObject obj, bool dpsOrTpsOnly) {
-            bool IsDps(Renderer r) => !dpsOrTpsOnly || TpsConfigurer.HasDpsOrTpsMaterial(r);
+            bool IsDps(Renderer r) => !dpsOrTpsOnly || TpsUtils.HasDpsOrTpsMaterial(r);
 
             var foundOnObject = obj.GetComponents<Renderer>().Where(IsDps).ToImmutableList();
             if (foundOnObject.Count > 0) return foundOnObject;
@@ -65,12 +78,10 @@ namespace VF.Builder.Haptics {
             return ImmutableList.Create<Renderer>();
         }
 
-        private static long GetVertsWeightedToBone(Renderer r, VFGameObject bone) {
+        private static long GetVertsWeightedToBone(Renderer r, IImmutableSet<VFGameObject> children) {
             if (!(r is SkinnedMeshRenderer skin)) return 0;
             var mesh = skin.GetMesh();
             if (mesh == null) return 0;
-            var children = bone.GetSelfAndAllChildren()
-                .ToImmutableHashSet();
             var childrenBoneIds = skin.bones.Select((b, i) => (b, i))
                 // TODO: Verify .contains works when it's two different instances
                 .Where(pair => children.Contains(pair.b))

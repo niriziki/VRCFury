@@ -16,11 +16,16 @@ namespace VF.Plugin {
     internal static class SpsServiceFilter {
         private static readonly ImmutableHashSet<Type> AllowedTypes = ImmutableHashSet.Create<Type>(
             // ---- SPS core ----
-            typeof(SpsSendersForAllService),
             typeof(BakeHapticPlugsService),
             typeof(BakeHapticSocketsService),
             typeof(BakeHapticVersionsService),
             typeof(OverlappingContactsFixService),
+            // ChangeSpsChannelsService: finalizes the contacts of every baked plug and socket,
+            // whether or not anything asked for a channel change.
+            typeof(ChangeSpsChannelsService),
+            // ObjectTreeService: fills in the disabled state of the per-object calculation trees
+            // the bake services build.
+            typeof(ObjectTreeService),
 
             // ---- SPS infrastructure ----
             // CleanTmpDirService: upstream moved this from a constructor to a
@@ -38,6 +43,7 @@ namespace VF.Plugin {
             typeof(FixPartiallyWeightedAapsService),
             typeof(DisableSyncForAapsService),
             typeof(SpsDeclareExternalAapsService),
+            typeof(SpsPlugEnabledParameterService),
             typeof(SpsSelfRequestedFeaturesService),
 
             // ---- SPS menu ----

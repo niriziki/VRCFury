@@ -1,5 +1,6 @@
 ﻿using System;
 using VRC.SDK3.Avatars.ScriptableObjects;
+using VF.Inspector;
 
 namespace VF.Utils {
     internal static class VRCExpressionParameterExtensions {
@@ -38,7 +39,7 @@ namespace VF.Utils {
             param.networkSynced = networkSynced;
 #else
             if (!networkSynced) {
-                throw new Exception("Your VRCSDK is too old to support non-synced parameters. Please update the VRCSDK.");
+                throw new Exception(VF.Exceptions.VRCFExceptionUtils.NewerVrcsdkRequired);
             }
 #endif
         }
@@ -112,6 +113,31 @@ namespace VF.Utils {
 #else
             return VRCExpressionParameters.TypeCost(param.valueType);
 #endif
+        }
+
+        public static (int min, int intervals) GetFloatNetworkFormat(this VRCExpressionParameters.Parameter param) {
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+            var min = param.flippedRepresentation ? 0 : -1;
+#else
+            const int min = -1;
+#endif
+            return (min, GetFloatNetworkIntervals(param.TypeCost()));
+        }
+
+        public static int GetFloatNetworkIntervals(int bits) => (1 << bits) - 2;
+
+        // Find the first slider value that rounds to this code with Unity's nearest-even rule.
+        public static float GetFloatNetworkThreshold(int code, int intervals) {
+            var threshold = (code - 0.5f) / intervals;
+            while (UnityEngine.Mathf.Round(threshold * intervals) < code) {
+                threshold = VRCFuryEditorUtils.NextFloatUp(threshold);
+            }
+            var previous = VRCFuryEditorUtils.NextFloatDown(threshold);
+            while (UnityEngine.Mathf.Round(previous * intervals) >= code) {
+                threshold = previous;
+                previous = VRCFuryEditorUtils.NextFloatDown(threshold);
+            }
+            return threshold;
         }
     }
 }

@@ -109,62 +109,50 @@ namespace VF.Tests {
             AssertEstimateMatchesBuild(0);
         }
 
-        // Its own toggle, plus Stealth and Legacy Compatibility for the avatar.
+        private void AddSpsOptions(SpsOptions options) {
+            NewChild("Options").AddComponent<VF.Model.VRCFury>().content = options;
+        }
+
+        // Its own toggle, plus Legacy Support for the avatar.
         [Test]
         public void DefaultSocket() {
             AddSocket();
-            AssertEstimateMatchesBuild(3);
-        }
-
-        [Test]
-        public void SocketWithoutLights() {
-            AddSocket().useLights = false;
             AssertEstimateMatchesBuild(2);
         }
 
+        // Legacy Support exists for any socket, with or without a menu item.
         [Test]
         public void SocketWithoutMenuItem() {
             AddSocket().addMenuItem = false;
-            AssertEstimateMatchesBuild(0);
+            AssertEstimateMatchesBuild(1);
         }
 
-        // Each socket keeps its own toggle; the avatar-wide ones are only counted once.
+        // Each socket keeps its own toggle; the avatar-wide one is only counted once.
         [Test]
         public void SocketsSharingAName() {
             AddSocket("Socket").name = "Same";
             AddSocket("Socket").name = "Same";
-            AssertEstimateMatchesBuild(4);
+            AssertEstimateMatchesBuild(3);
         }
 
         [Test]
         public void SocketsSharingAnOscId() {
             AddSocket("SocketA").oscId = "Same";
             AddSocket("SocketB").oscId = "Same";
-            AssertEstimateMatchesBuild(4);
+            AssertEstimateMatchesBuild(3);
         }
 
-        // Legacy Compatibility exists as soon as one socket with a menu item uses lights.
         [Test]
-        public void SocketsWithMixedLights() {
-            AddSocket("SocketA");
-            AddSocket("SocketB").useLights = false;
-            AddSocket("SocketC").useLights = false;
-            AssertEstimateMatchesBuild(5);
+        public void SocketWithoutLegacyPlugSupport() {
+            AddSpsOptions(new SpsOptions { legacyModeAvailable = false });
+            AddSocket();
+            AssertEstimateMatchesBuild(1);
         }
 
-        // Only sockets with a menu item decide whether Legacy Compatibility exists.
-        [Test]
-        public void LightsOnlyOnASocketWithoutMenuItem() {
-            AddSocket("SocketA").useLights = false;
-            AddSocket("SocketB").addMenuItem = false;
-            AssertEstimateMatchesBuild(2);
-        }
-
-        // Disable Depth Pass and Disable Realtime Shadows.
         [Test]
         public void DefaultPlug() {
             AddPlug();
-            AssertEstimateMatchesBuild(2);
+            AssertEstimateMatchesBuild(0);
         }
 
         [Test]
@@ -173,63 +161,67 @@ namespace VF.Tests {
             AssertEstimateMatchesBuild(0);
         }
 
+        // The DPS tip light sits behind Legacy Support, so a plug alone brings the toggle in.
         [Test]
-        public void TipLightOnPlugWithoutSps() {
-            var plug = AddPlug();
-            plug.enableSps = false;
-            plug.addDpsTipLight = true;
+        public void PlugWithDpsTipLight() {
+            AddSpsOptions(new SpsOptions { addDpsTipLight = true });
+            AddPlug();
             AssertEstimateMatchesBuild(1);
         }
 
-        // Before version 3 the build upgrades enableSps from configureSps; loading leaves it as saved.
-        [TestCase(false, 0)]
-        [TestCase(true, 2)]
-        public void PlugSavedBeforeVersion3(bool configureSps, int expectedBits) {
-            var plug = AddPlug();
-            plug.Version = 2;
-#pragma warning disable 0612
-            plug.configureSps = configureSps;
-            plug.enableSps = !configureSps;
-            AssertEstimateMatchesBuild(expectedBits);
+        [Test]
+        public void DpsTipLightWithoutLegacySocketSupport() {
+            AddSpsOptions(new SpsOptions { addDpsTipLight = true, legacySocketCompatibility = false });
+            AddPlug();
+            AssertEstimateMatchesBuild(0);
+        }
+
+        // The tip light keeps Legacy Support alive when sockets no longer need it.
+        [Test]
+        public void DpsTipLightWithoutLegacyPlugSupport() {
+            AddSpsOptions(new SpsOptions { addDpsTipLight = true, legacyModeAvailable = false });
+            AddSocket();
+            AddPlug();
+            AssertEstimateMatchesBuild(2);
         }
 
         // The user's own parameters stay separate, whatever they are called.
         [Test]
         public void UserParametersWithSpsLikeNames() {
             var maParams = NewChild("UserParams").AddComponent<ModularAvatarParameters>();
-            foreach (var name in new[] { "Stealth", "SPS/Stealth", "Legacy" }) {
+            foreach (var name in new[] { "Legacy", "SPS/Legacy", "Socket" }) {
                 maParams.parameters.Add(new ParameterConfig {
                     nameOrPrefix = name,
                     syncType = ParameterSyncType.Bool
                 });
             }
             AddSocket();
-            AssertEstimateMatchesBuild(6);
+            AssertEstimateMatchesBuild(5);
         }
 
         [Test]
-        public void PlugsShareTheirToggles() {
-            AddPlug("PlugA").addDpsTipLight = true;
-            AddPlug("PlugB").addDpsTipLight = true;
-            AddPlug("PlugC");
-            AssertEstimateMatchesBuild(3);
+        public void PlugsShareLegacySupport() {
+            AddSpsOptions(new SpsOptions { addDpsTipLight = true });
+            AddPlug("PlugA");
+            AddPlug("PlugB");
+            AssertEstimateMatchesBuild(1);
         }
 
         [Test]
         public void SocketsAndPlugs() {
             AddSocket("SocketA");
-            AddSocket("SocketB").useLights = false;
+            AddSocket("SocketB");
             AddSocket("SocketNoMenu").addMenuItem = false;
             AddPlug("PlugA");
-            AddPlug("PlugB").addDpsTipLight = true;
-            AssertEstimateMatchesBuild(7);
+            AddPlug("PlugB");
+            AssertEstimateMatchesBuild(3);
         }
 
         [Test]
         public void ComponentsOnInactiveObjects() {
             AddSocket().gameObject.SetActive(false);
             AddPlug().gameObject.SetActive(false);
-            AssertEstimateMatchesBuild(5);
+            AssertEstimateMatchesBuild(2);
         }
 
         [Test]
@@ -237,8 +229,8 @@ namespace VF.Tests {
             var editorOnly = NewChild("EditorOnly");
             editorOnly.tag = "EditorOnly";
             AddSocket(parent: editorOnly.transform);
-            AddPlug(parent: editorOnly.transform).addDpsTipLight = true;
-            AddPlug();
+            AddPlug(parent: editorOnly.transform);
+            AddSocket();
             AssertEstimateMatchesBuild(2);
         }
 
@@ -247,25 +239,25 @@ namespace VF.Tests {
             var socket = AddSocket("Outer");
             AddSocket("Inner", socket.transform);
             AddPlug("Plug", socket.transform);
-            AssertEstimateMatchesBuild(6);
+            AssertEstimateMatchesBuild(3);
         }
 
-        // SPS adds sockets for legacy markers during the build, without menu items.
+        // A legacy marker on the avatar adds no synced parameter.
         [Test]
-        public void AutoUpgradedLegacySocket() {
+        public void LegacyMarkerNextToASocket() {
             AddSocket();
             NewChild("OGB_Marker_Hole", NewChild("LegacyHole").transform);
-            AssertEstimateMatchesBuild(3);
+            AssertEstimateMatchesBuild(2);
         }
 
         [Test]
         public void WithSpsOptions() {
-            NewChild("Options").AddComponent<VF.Model.VRCFury>().content = new SpsOptions {
+            AddSpsOptions(new SpsOptions {
                 saveSockets = true,
                 legacyModeEnabledOnAvatarLoad = false
-            };
+            });
             AddSocket();
-            AssertEstimateMatchesBuild(3);
+            AssertEstimateMatchesBuild(2);
         }
 
         [Test]
@@ -274,7 +266,16 @@ namespace VF.Tests {
             menus.saveSockets = true;
             AddSocket();
             AddPlug();
-            AssertEstimateMatchesBuild(5);
+            AssertEstimateMatchesBuild(2);
+        }
+
+        // SPS Menus replaces the menu settings of SPS Options, not the rest of it.
+        [Test]
+        public void WithSpsMenusAndSpsOptions() {
+            NewChild("SPS").AddComponent<VRCFurySpsMenus>();
+            AddSpsOptions(new SpsOptions { legacyModeAvailable = false });
+            AddSocket();
+            AssertEstimateMatchesBuild(1);
         }
 
         // SPS-NDMF only runs the SPS part of the build, so other VRCFury features add nothing.
@@ -282,7 +283,7 @@ namespace VF.Tests {
         public void WithNonSpsVrcFuryFeature() {
             NewChild("Toggle").AddComponent<VF.Model.VRCFury>().content = new Toggle { name = "Test" };
             AddSocket();
-            AssertEstimateMatchesBuild(3);
+            AssertEstimateMatchesBuild(2);
         }
     }
 }

@@ -14,12 +14,14 @@ using VF.Model.StateAction;
 using VF.Service;
 using VF.Utils;
 using VF.Utils.Controller;
+using VRC.SDK3.Avatars.ScriptableObjects;
 using Toggle = VF.Model.Feature.Toggle;
 
 namespace VF.Feature {
 
     [FeatureTitle("Toggle")]
     internal class ToggleBuilder : FeatureBuilder<Toggle> {
+        [VFAutowired] private readonly UniqueParamService uniqueParams;
         [VFAutowired] private readonly ActionClipService actionClipService;
         [VFAutowired] private readonly RestingStateService restingState;
         [VFAutowired] private readonly FixWriteDefaultsService writeDefaultsManager;
@@ -37,6 +39,7 @@ namespace VF.Feature {
         private Action<VFState, bool> drive;
         private VFClip savedRestingClip;
         private bool loadedRestingClip = false;
+        private bool sliderDefaultOn;
 
         public const string menuPathTooltip = "This is where you'd like the toggle to be located in the menu. This is unrelated"
             + " to the menu filenames -- simply enter the title you'd like to use. If you'd like the toggle to be in a submenu, use slashes. For example:\n\n"
@@ -65,14 +68,14 @@ namespace VF.Feature {
             return new HashSet<string>(); 
         }
 
-        private (string,bool) GetParamName() {
+        private string GetParamName() {
             if (model.paramOverride != null) {
-                return (model.paramOverride, false);
+                return model.paramOverride;
             }
             if (model.useGlobalParam && !string.IsNullOrWhiteSpace(model.globalParam)) {
-                return (model.globalParam, false);
+                return model.globalParam;
             }
-            return (model.name, model.usePrefixOnParam);
+            return model.usePrefixOnParam ? uniqueParams.GetObjectScopedName(featureBaseObject, model.name) : model.name;
         }
 
         [FeatureBuilderAction]
@@ -86,37 +89,67 @@ namespace VF.Feature {
                 synced = false;
             }
 
-            var (paramName, usePrefixOnParam) = GetParamName();
+            var paramName = GetParamName();
             FloatOrBool defaultValue = model.slider ? model.defaultSliderValue : model.defaultOn;
             var isInt = !model.slider && model.useInt;
+            var flipbookPages = model.slider ? GetFlipbookPageCount() : 0;
+            (int first, int last) sliderNetworkCodes = default;
             VFAParam param;
             if (model.slider) {
-                param = usePrefixOnParam ? fx.CreateUniqueFloat(paramName) : fx.GetOrCreateFloat(paramName);
+                param = fx.GetOrCreateFloat(paramName);
             } else if (isInt) {
-                param = usePrefixOnParam ? fx.CreateUniqueInt(paramName) : fx.GetOrCreateInt(paramName);
+                param = fx.GetOrCreateInt(paramName);
             } else {
-                param = usePrefixOnParam ? fx.CreateUniqueBool(paramName) : fx.GetOrCreateBool(paramName);
+                param = fx.GetOrCreateBool(paramName);
             }
             // Override the default even if the parameter already existed in the controller.
             param.SetDefault(defaultValue);
             if (synced || isInt) {
                 var expressionParam = ExpressionParam.Create(param.name).Default(param.GetDefault()).Saved(model.saved);
-                if (model.slider) expressionParam.Float();
-                else if (isInt) expressionParam.Int();
+                if (model.slider) {
+                    expressionParam.Float();
+                    var existing = expressionParams.FirstOrDefault(p => p.name == param.name);
+                    var useExisting = existing?.valueType == expressionParam.valueType;
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+                    var bits = model.sliderBitWidthOverride == 0
+                        ? GetSliderBitWidth(flipbookPages)
+                        : ClampSliderBitWidth(model.sliderBitWidthOverride);
+                    if (useExisting && model.sliderBitWidthOverride != 0) {
+                        useExisting = existing.flippedRepresentation && existing.TypeCost() == bits;
+                    }
+#endif
+                    if (useExisting) {
+                        expressionParam = existing;
+                    } else {
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+                        expressionParam.bitWidth = (byte)bits;
+                        expressionParam.flippedRepresentation = true;
+#endif
+                    }
+                } else if (isInt) expressionParam.Int();
                 else expressionParam.Bool();
                 if (isInt) expressionParam.DisableInterpolation();
-                expressionParams.AddOrMerge(expressionParam);
+                var registered = expressionParams.AddOrMerge(expressionParam);
+                if (flipbookPages > 0 && registered.IsNetworkSynced()) {
+                    registered.DisableInterpolation();
+                    expressionParams.Dirty();
+                    var (min, networkIntervals) = registered.GetFloatNetworkFormat();
+                    sliderNetworkCodes = (model.sliderInactiveAtZero ? 1 : 0, networkIntervals / (1 - min));
+                }
             }
             VFCondition onCase;
             VFAParam weight = null;
             bool defaultOn;
             if (model.slider) {
-                onCase = model.sliderInactiveAtZero ? param.IsGreaterThan(0) : fx.Always();
+                var firstActiveValue = sliderNetworkCodes.last > 0
+                    ? VRCExpressionParameterExtensions.GetFloatNetworkThreshold(1, sliderNetworkCodes.last)
+                    : VRCFuryEditorUtils.MinNormalFloat;
+                onCase = model.sliderInactiveAtZero ? param.IsGreaterThanOrEquals(firstActiveValue) : fx.Always();
                 exclusiveParam = model.sliderInactiveAtZero ? param : null;
                 if (model.sliderInactiveAtZero) {
                     drive = (state,on) => { if (!on) state.Drives(param, 0); };
                 }
-                defaultOn = model.sliderInactiveAtZero ? model.defaultSliderValue > 0 : true;
+                defaultOn = sliderDefaultOn = !model.sliderInactiveAtZero || model.defaultSliderValue >= firstActiveValue;
                 weight = param;
                 if (addMenuItem) {
                     menu.NewMenuSlider(
@@ -163,12 +196,107 @@ namespace VF.Feature {
 
             if (model.separateLocal) {
                 var isLocal = fx.IsLocal().IsTrue();
-                Apply(layer, off, onCase.And(isLocal.Not()), weight, defaultOn, "On Remote", model.state, model.transitionStateIn, model.transitionStateOut, model.transitionTimeIn, model.transitionTimeOut);
-                Apply(layer, off, onCase.And(isLocal), weight, defaultOn, "On Local", model.localState, model.localTransitionStateIn, model.localTransitionStateOut, model.localTransitionTimeIn, model.localTransitionTimeOut);
+                Apply(
+                    layer,
+                    off,
+                    onCase.And(isLocal.Not()),
+                    weight,
+                    defaultOn,
+                    "On Remote",
+                    model.state,
+                    model.transitionStateIn,
+                    model.transitionStateOut,
+                    model.transitionTimeIn,
+                    model.transitionTimeOut,
+                    sliderNetworkCodes
+                );
+                Apply(
+                    layer,
+                    off,
+                    onCase.And(isLocal),
+                    weight,
+                    defaultOn,
+                    "On Local",
+                    model.localState,
+                    model.localTransitionStateIn,
+                    model.localTransitionStateOut,
+                    model.localTransitionTimeIn,
+                    model.localTransitionTimeOut,
+                    sliderNetworkCodes
+                );
             } else {
-                Apply(layer, off, onCase, weight, defaultOn, "On", model.state, model.transitionStateIn, model.transitionStateOut, model.transitionTimeIn, model.transitionTimeOut);
+                Apply(
+                    layer,
+                    off,
+                    onCase,
+                    weight,
+                    defaultOn,
+                    "On",
+                    model.state,
+                    model.transitionStateIn,
+                    model.transitionStateOut,
+                    model.transitionTimeIn,
+                    model.transitionTimeOut,
+                    sliderNetworkCodes
+                );
             }
         }
+
+        private int GetFlipbookPageCount() {
+            var actions = ActionClipService.GetActiveActions(model.state).AsEnumerable();
+            if (model.separateLocal) actions = actions.Concat(ActionClipService.GetActiveActions(model.localState));
+            return actions.OfType<FlipBookBuilderAction>().Select(action => action.pages.Count).DefaultIfEmpty(0).Max();
+        }
+
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+        private const int DefaultSliderBitWidth = 7;
+
+        private static int ClampSliderBitWidth(int bits) => Mathf.Clamp(
+            bits,
+            VRCExpressionParameters.Parameter.MinBitWidth,
+            VRCExpressionParameters.Parameter.MaxBitWidth
+        );
+
+        private byte GetSliderBitWidth(int pages) {
+            if (pages == 0) return DefaultSliderBitWidth;
+
+            var requiredValues = pages + (model.sliderInactiveAtZero ? 1 : 0);
+            var bits = (int)VRCExpressionParameters.Parameter.MinBitWidth;
+            // Unsigned float sync provides 2^bits - 1 values including both endpoints.
+            while (bits < VRCExpressionParameters.Parameter.MaxBitWidth && (1 << bits) - 1 < requiredValues) bits++;
+            return (byte)bits;
+        }
+
+        private static VisualElement SliderBitWidthEditor(SerializedProperty bitsProp) {
+            var row = new VisualElement().Row();
+            var slider = new SliderInt(
+                VRCExpressionParameters.Parameter.MinBitWidth,
+                VRCExpressionParameters.Parameter.MaxBitWidth
+            ) { showInputField = true };
+            var precision = new Label();
+            precision.style.marginLeft = 8;
+            row.Add(slider.FlexGrow(1));
+            row.Add(precision);
+            var editor = VRCFuryEditorUtils.Prop(null, "Slider Parameter Bits", fieldOverride: row);
+
+            void Refresh() {
+                var bits = ClampSliderBitWidth(bitsProp.intValue);
+                slider.SetValueWithoutNotify(bits);
+                var intervals = VRCExpressionParameterExtensions.GetFloatNetworkIntervals(bits);
+                precision.text = $"Precision: {1f / intervals:G4}";
+                editor.SetVisible(bitsProp.intValue != 0);
+            }
+
+            slider.RegisterValueChangedCallback(evt => {
+                bitsProp.intValue = evt.newValue;
+                bitsProp.serializedObject.ApplyModifiedProperties();
+                Refresh();
+            });
+            editor.TrackProperty(bitsProp, _ => Refresh());
+            Refresh();
+            return editor;
+        }
+#endif
 
         private void Apply(
             VFLayer layer,
@@ -181,7 +309,8 @@ namespace VF.Feature {
             State inAction,
             State outAction,
             float inTime,
-            float outTime
+            float outTime,
+            (int first, int last) sliderNetworkCodes
         ) {
             if (model.securityEnabled) {
                 var securityLockUnlocked = globals.allBuildersInRun
@@ -201,7 +330,12 @@ namespace VF.Feature {
             VFMotion restingMotion = null;
             VFClip restingClip = null;
             if (weight != null) {
-                var builtAction = actionClipService.LoadStateAdv(onName, action, motionTime: ActionClipService.MotionTimeMode.Always);
+                var builtAction = actionClipService.LoadStateAdv(
+                    onName,
+                    action,
+                    motionTime: ActionClipService.MotionTimeMode.Always,
+                    sliderNetworkCodes: sliderNetworkCodes
+                );
                 inState = onState = layer.NewState(onName);
                 onState.WithAnimation(builtAction.onClip).MotionTime(weight);
                 onState.TransitionsToExit().When(onCase.Not());
@@ -384,7 +518,7 @@ namespace VF.Feature {
 
             bool includeInRest;
             if (model.slider) {
-                includeInRest = model.sliderInactiveAtZero ? model.defaultSliderValue > 0 : true;
+                includeInRest = sliderDefaultOn;
             } else {
                 includeInRest = model.defaultOn;
             }
@@ -406,6 +540,9 @@ namespace VF.Feature {
 
             var savedProp = prop.FindPropertyRelative("saved");
             var sliderProp = prop.FindPropertyRelative("slider");
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+            var sliderBitWidthProp = prop.FindPropertyRelative("sliderBitWidthOverride");
+#endif
             var securityEnabledProp = prop.FindPropertyRelative("securityEnabled");
             var defaultOnProp = prop.FindPropertyRelative("defaultOn");
             var invertRestLogicProp = prop.FindPropertyRelative("invertRestLogic");
@@ -455,6 +592,21 @@ namespace VF.Feature {
                         invertRestLogicProp.boolValue = false;
                         prop.serializedObject.ApplyModifiedProperties();
                     });
+
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+                    if (sliderProp.boolValue) {
+                        advMenu.AddItem(
+                            new GUIContent("Override Slider Parameter Bits"),
+                            sliderBitWidthProp.intValue != 0,
+                            () => {
+                                sliderBitWidthProp.intValue = sliderBitWidthProp.intValue == 0
+                                    ? DefaultSliderBitWidth
+                                    : 0;
+                                prop.serializedObject.ApplyModifiedProperties();
+                            }
+                        );
+                    }
+#endif
 
                     advMenu.AddItem(new GUIContent("Protect with Security"), securityEnabledProp.boolValue, () => {
                         securityEnabledProp.boolValue = !securityEnabledProp.boolValue;
@@ -608,6 +760,9 @@ namespace VF.Feature {
                 if (sliderProp.boolValue) {
                     var sliderOptions = new VisualElement();
                     sliderOptions.Add(VRCFuryEditorUtils.Prop(null, "Default %", fieldOverride: new PercentSlider2(prop.FindPropertyRelative("defaultSliderValue"))));
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+                    sliderOptions.Add(SliderBitWidthEditor(sliderBitWidthProp));
+#endif
                     sliderOptions.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("sliderInactiveAtZero"), "Passthrough at 0% (Unusual)", tooltip: "" +
                         "When checked, the slider will be bypassed when set to 0%, meaning that it will not control any properties at all, allowing the properties to resume" +
                         " being controlled by some other toggle or animator layer." +
@@ -683,6 +838,7 @@ namespace VF.Feature {
                     .Select(a => a.obj)
                     .Where(o => o != null)
                     .ToImmutableHashSet();
+                if (turnsOff.Count == 0) return new VisualElement();
                 var othersTurnOn = baseObject.GetComponentsInSelfAndChildren<VRCFury>()
                     .SelectMany(vf => vf.GetAllFeatures())
                     .OfType<Toggle>()

@@ -14,8 +14,8 @@ namespace VF.Tests {
     /// Full NDMF build (through Transforming) of a minimal avatar with an SPS plug
     /// moved by MA Bone Proxy and user animations delivered via MA Merge Animator,
     /// verifying that SpsExternalAnimationRewritePass rewrites them in the merged
-    /// FX: Animated Toggle, resolver propagation, SPS blendshape remapping, and
-    /// material-swap patching (including the real SpsPatcher via configureMaterial).
+    /// FX: Animated Toggle, SPS blendshape remapping, and material-swap patching
+    /// (including the real SpsPatcher via configureMaterial).
     /// </summary>
     [Category("VRCFury")]
     public class SpsExternalAnimationBuildTest {
@@ -121,12 +121,17 @@ namespace VF.Tests {
             // Bone Proxy moved the plug under Hips; all rewritten targets must
             // resolve to the relocated path.
             const string plugPath = "Armature/Hips/TestPlug";
-            Assert.That(bindings.Any(b =>
-                b.path.StartsWith(plugPath + "/") && b.propertyName == "material._SPS_Enabled" && b.path.Contains("SpsResolver")),
-                Is.True, "Animated Toggle was not propagated to the SPS resolver");
-            Assert.That(bindings.Any(b =>
-                b.path.StartsWith(plugPath + "/") && b.type == typeof(GameObject) && b.propertyName == "m_IsActive"),
-                Is.True, "Animated Toggle does not toggle the bake root");
+            Assert.That(bindings, Does.Contain((plugPath, typeof(SkinnedMeshRenderer), "material._SPS_Enabled")),
+                "Animated Toggle does not drive the SPS material");
+            // The bake root follows the plug's SPS Enabled parameter, which the toggle has to drive
+            // under the name it has in the merged controller.
+            var enabledParameters = bindings
+                .Where(b => b.path == "" && b.type == typeof(Animator) && b.propertyName.EndsWith("SPS Enabled"))
+                .Select(b => b.propertyName)
+                .ToArray();
+            Assert.That(enabledParameters, Has.Length.EqualTo(1), "Animated Toggle does not drive the plug's SPS Enabled parameter");
+            Assert.That(((AnimatorController)fx).parameters.Select(p => p.name), Does.Contain(enabledParameters[0]),
+                "the SPS Enabled parameter driven by Animated Toggle does not exist in the merged FX");
             Assert.That(bindings, Does.Contain((plugPath, typeof(SkinnedMeshRenderer), "material._SPS_Blendshape0")),
                 "SPS blendshape was not remapped to its material property");
 

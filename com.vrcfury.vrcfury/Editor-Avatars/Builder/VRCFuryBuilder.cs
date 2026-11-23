@@ -216,7 +216,9 @@ namespace VF.Builder {
                     if (first.GetType().GetCustomAttribute<FeatureOnlyOneAllowedAttribute>() != null) {
                         var title = first.GetType().GetCustomAttribute<FeatureTitleAttribute>().Title;
                         throw new Exception(
-                            $"This avatar contains multiple VRCFury '{title}' components, but only one is allowed.");
+                            $"This avatar contains multiple VRCFury '{title}' components, but only one is allowed.\n\n"
+                            + string.Join("\n", buildersOfType.Select(builder => builder.featureBaseObject.GetDebugPath()))
+                        );
                     }
                 }
             }
@@ -244,9 +246,7 @@ namespace VF.Builder {
                 globals.currentMenuSortPosition = globals.currentFeatureNum = currentServiceNumber = action.serviceNum;
                 var objectName = action.configObject.GetDebugPath();
                 globals.currentFeatureName = currentModelName = $"{service.GetType().Name}.{action.GetName()} on {objectName}";
-                globals.currentFeatureClipPrefix = $"VF{currentServiceNumber} {(service as FeatureBuilder)?.GetClipPrefix() ?? service.GetType().Name}";
                 currentServiceGameObject = action.configObject;
-                globals.currentFeatureObjectPath = action.configObject.GetPath(avatarObject);
 
                 var statusMessage = $"{service.GetType().Name}.{action.GetName()} on {objectName} ({currentServiceNumber})";
                 progress?.Progress(1 - (actions.Count / (float)totalActionCount), statusMessage);

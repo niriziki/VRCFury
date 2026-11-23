@@ -45,8 +45,11 @@ namespace VF.Plugin.Passes {
                 // Remove legacy SpsOptions containers so their menuPath cannot
                 // move the menu away from the default "SPS" folder that
                 // SpsOutputPass extracts (the SPS Menus component wins).
+                // The settings SPS Menus has no counterpart for are kept.
+                var options = new VF.Model.Feature.SpsOptions();
                 foreach (var vf in avatarObj.GetComponentsInChildren<VF.Model.VRCFury>(true)) {
-                    if (vf.content is VF.Model.Feature.SpsOptions) {
+                    if (vf.content is VF.Model.Feature.SpsOptions existing) {
+                        options = existing;
                         UnityEngine.Object.DestroyImmediate(vf);
                     }
                 }
@@ -54,12 +57,13 @@ namespace VF.Plugin.Passes {
                 // unmodified upstream pipeline by injecting a temporary SpsOptions
                 // feature into the build clone. The menu itself is generated the
                 // same way with or without this injection (menuPath defaults to
-                // "SPS" either way); it only exists to deliver these two settings.
+                // "SPS" either way); it only exists to deliver the settings.
+                options.menuPath = null;
+                options.menuIcon = null;
+                options.saveSockets = spsMenusAll[0].saveSockets;
+                options.legacyModeEnabledOnAvatarLoad = spsMenusAll[0].legacyModeEnabledOnAvatarLoad;
                 var tmp = avatarObj.AddComponent<VF.Model.VRCFury>();
-                tmp.content = new VF.Model.Feature.SpsOptions {
-                    saveSockets = spsMenusAll[0].saveSockets,
-                    legacyModeEnabledOnAvatarLoad = spsMenusAll[0].legacyModeEnabledOnAvatarLoad,
-                };
+                tmp.content = options;
             }
 
             var containerPath = AssetDatabase.GetAssetPath(context.AssetContainer);

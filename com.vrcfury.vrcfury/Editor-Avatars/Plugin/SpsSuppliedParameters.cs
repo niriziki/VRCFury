@@ -1,7 +1,10 @@
 using System.Collections.Generic;
+using System.Linq;
 using nadena.dev.ndmf;
 using UnityEngine;
 using VF.Component;
+using VF.Model.Feature;
+using VRC.SDK3.Avatars.Components;
 
 namespace VF.Plugin {
     /**
@@ -18,25 +21,22 @@ namespace VF.Plugin {
         private const string Prefix = "__SPSNDMF/";
 
         public static IEnumerable<ProvidedParameter> For(VRCFuryHapticSocket socket, PluginBase plugin) {
-            if (!socket.addMenuItem) yield break;
-            yield return SyncedBool(socket, plugin, $"Socket/{socket.GetInstanceID()}");
-            yield return SyncedBool(socket, plugin, "Stealth");
-            if (socket.useLights) yield return SyncedBool(socket, plugin, "Legacy");
+            if (socket.addMenuItem) yield return SyncedBool(socket, plugin, $"Socket/{socket.GetInstanceID()}");
+            if (GetOptions(socket).NeedsLegacyMode) yield return SyncedBool(socket, plugin, "Legacy");
         }
 
         public static IEnumerable<ProvidedParameter> For(VRCFuryHapticPlug plug, PluginBase plugin) {
-            if (EnableSps(plug)) {
-                yield return SyncedBool(plug, plugin, "DisableDepth");
-                yield return SyncedBool(plug, plugin, "DisableRealtimeShadows");
+            var options = GetOptions(plug);
+            if (options.legacySocketCompatibility && options.addDpsTipLight) {
+                yield return SyncedBool(plug, plugin, "Legacy");
             }
-            if (plug.addDpsTipLight) yield return SyncedBool(plug, plugin, "TipLight");
         }
 
-        // The upload build upgrades components before reading them; loading does not.
-        private static bool EnableSps(VRCFuryHapticPlug plug) {
-#pragma warning disable 0612
-            if (plug.Version >= 0 && plug.Version < 3) return plug.configureSps;
-            return plug.enableSps;
+        private static SpsOptions GetOptions(UnityEngine.Component component) {
+            var avatar = component.GetComponentInParent<VRCAvatarDescriptor>(true);
+            var root = avatar != null ? avatar.transform : component.transform.root;
+            return root.GetComponentsInChildren<VF.Model.VRCFury>(true)
+                .Select(vf => vf.content).OfType<SpsOptions>().FirstOrDefault() ?? new SpsOptions();
         }
 
         private static ProvidedParameter SyncedBool(UnityEngine.Component source, PluginBase plugin, string name) {

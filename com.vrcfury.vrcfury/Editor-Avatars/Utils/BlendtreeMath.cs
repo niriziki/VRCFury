@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -15,6 +16,7 @@ namespace VF.Utils {
     internal class BlendtreeMath {
         private readonly VFAvatarController controller;
         private readonly VFBlendTreeDirect directTree;
+        private readonly Dictionary<VFClip, (VFBlendTreeDirect tree, Dictionary<string, VFClip> outputs)> multipliedClips = new();
 
         public BlendtreeMath(VFAvatarController controller, VFBlendTreeDirect directTree) {
             this.controller = controller;
@@ -30,6 +32,14 @@ namespace VF.Utils {
             public Condition(CreateCallback create, bool defaultIsTrue) {
                 this.create = create;
                 this.defaultIsTrue = defaultIsTrue;
+            }
+
+            // Share a condition across outputs without buffering it through an AAP.
+            public (VFBlendTreeDirect whenTrue, VFBlendTreeDirect whenFalse) CreateBranches(VFBlendTreeDirect parent, string name) {
+                var whenTrue = VFBlendTreeDirect.Create(name + " - True");
+                var whenFalse = VFBlendTreeDirect.Create(name + " - False");
+                parent.Add(create(whenTrue, whenFalse));
+                return (whenTrue, whenFalse);
             }
 
             public Condition Or(Condition b) {
@@ -97,15 +107,17 @@ namespace VF.Utils {
 
             var output = controller.CreateUniqueFloat(name, def: defaultValue);
 
-            var targetMotions = targets
+            var fallbackIndex = Array.FindIndex(targets, target => target.condition == null);
+            var targetMotions = (fallbackIndex < 0 ? targets : targets.Take(fallbackIndex + 1))
                 .Select(target => (
                     target.value.param != null ? output.MakeCopier(target.value.param) : output.MakeSetter(target.value.constt),
                     target.condition
-                ))
-                // The "fall through" (if all conditions are false) is to maintain the current output value
-                .Append((output.MakeCopier(output), null))
-                .ToArray();
-            SetValueWithConditions(targetMotions);
+                ));
+            if (fallbackIndex < 0) {
+                // Keep the current output when none of the conditions match.
+                targetMotions = targetMotions.Append((output.MakeCopier(output), null));
+            }
+            SetValueWithConditions(targetMotions.ToArray());
 
             return output;
         }
@@ -147,24 +159,39 @@ namespace VF.Utils {
             outputDefault = VrcfMath.Clamp(outputDefault, outMin, outMax);
             var output = controller.CreateUniqueFloat(name, def: outputDefault);
 
-            // These clips drive the output param to certain values
-            var minClip = output.MakeSetter(outMin);
-            var maxClip = output.MakeSetter(outMax);
-
-            var tree = VFBlendTree1D.Create($"{input} ({inMin}-{inMax}) -> ({outMin}-{outMax})", input);
-            if (inMin < inMax) {
-                tree.Add(inMin, minClip);
-                tree.Add(inMax, maxClip);
-            } else {
-                tree.Add(inMax, maxClip);
-                tree.Add(inMin, minClip);
-            }
-
-            directTree.Add(tree);
-
+            directTree.Add(Map(output, input, inMin, inMax, outMin, outMax));
             return output;
         }
-        
+
+        public static VFMotion Map(VFAParam output, VFAParam input, float inMin, float inMax, float outMin, float outMax) {
+            var minClip = output.MakeSetter(outMin);
+            var maxClip = output.MakeSetter(outMax);
+            return inMin < inMax
+                ? VFBlendTree1D.CreateWithData($"{input} ({inMin}-{inMax}) -> ({outMin}-{outMax})", input,
+                    (inMin, minClip), (inMax, maxClip))
+                : VFBlendTree1D.CreateWithData($"{input} ({inMin}-{inMax}) -> ({outMin}-{outMax})", input,
+                    (inMax, maxClip), (inMin, minClip));
+        }
+
+        // Interpolate static endpoint clips whose values are affine in the input.
+        // An omitted fallback clamps to that endpoint instead of rejecting the input.
+        public static VFMotion MapWithFallback(VFAParam input, float min, float max,
+            Func<float, VFClip> createClip, VFMotion below = null, VFMotion above = null,
+            bool includeMin = true, bool includeMax = true) {
+            var first = includeMin ? min : Up(min);
+            var last = includeMax ? max : Down(max);
+            if (float.IsNaN(min) || float.IsNaN(max) || float.IsInfinity(min)
+                || float.IsInfinity(max) || first > last) {
+                throw new ArgumentException("Mapping requires a finite, nonempty range");
+            }
+            var tree = VFBlendTree1D.Create($"{input} mapped in {min}..{max}", input);
+            if (below != null && first > float.MinValue) tree.Add(Down(first), below);
+            tree.Add(first, createClip(first));
+            if (last > first) tree.Add(last, createClip(last));
+            if (above != null && last < float.MaxValue) tree.Add(Up(last), above);
+            return tree;
+        }
+
         /**
          * a,b : (-Infinity,Infinity)
          */
@@ -179,19 +206,29 @@ namespace VF.Utils {
         }
 
         /**
-         * a,b : [-10000,10000]
+         * a,b : [-10000,10000], or [-1,1] when unitRange is true
          */
-        public static Condition GreaterThan(VFAParam a, VFAParam b, string name = null) {
-            name = name ?? $"{a} > {b}";
+        public static Condition GreaterThan(VFAParam a, VFAParam b, string name = null, bool unitRange = false) {
+            if (a.name == b.name) return False();
+            name ??= $"{a} > {b}";
             return new Condition((whenTrue, whenFalse) => {
-                if (whenTrue == null) whenTrue = VFClip.Create();
-                if (whenFalse == null) whenFalse = VFClip.Create();
+                whenTrue ??= VFClip.Create();
+                whenFalse ??= VFClip.Create();
+                if (unitRange) {
+                    // The bias survives rounding for inputs in [-1, 1] and selects false at ties.
+                    const float off = 1f / (1 << 25);
+                    const float on = off * 1.25f;
+                    var unitTree = VFBlendTree2D.CreateFreeformCartesian(name, a, b);
+                    unitTree.Add(new Vector2(off, -off), whenFalse);
+                    unitTree.Add(new Vector2(on, -on), whenTrue);
+                    return unitTree;
+                }
                 var tree = VFBlendTree2D.CreateSimpleDirectional(name, a, b);
+                // The diagonal marks equality. The unfilled half-plane falls back to the origin.
                 tree.Add(new Vector2(-10000, -10000), whenFalse);
                 tree.Add(new Vector2(10000, 10000), whenFalse);
-                tree.Add(new Vector2(0, 0), whenFalse);
-                tree.Add(new Vector2(-10000, 10000), whenFalse);
-                tree.Add(new Vector2(0.000001f, -0.000001f), whenTrue);
+                tree.Add(Vector2.zero, whenFalse);
+                tree.Add(new Vector2(1e-6f, -1e-6f), whenTrue);
                 return tree;
             }, a.GetDefault() > b.GetDefault());
         }
@@ -214,6 +251,19 @@ namespace VF.Utils {
          */
         public static Condition LessThan(VFAParam a, float b, bool orEqual = false, string name = null) {
             return GreaterThan(a, b, !orEqual, name).Not();
+        }
+
+        // A bounded interval needs one 1D tree, rather than two nested comparisons.
+        public static Condition InRange(VFAParam input, float min, float max, bool includeMin = true, bool includeMax = true) {
+            var first = includeMin ? min : Up(min);
+            var last = includeMax ? max : Down(max);
+            if (first > last) return False();
+            if (first == last) return Equals(input, first);
+            return new Condition((whenTrue, whenFalse) => VFBlendTree1D.CreateWithData(
+                $"{input} in {min}..{max}", input,
+                (Down(first), whenFalse), (first, whenTrue),
+                (last, whenTrue), (Up(last), whenFalse)),
+                input.GetDefault() >= first && input.GetDefault() <= last);
         }
 
         private static float Up(float a) {
@@ -267,21 +317,22 @@ namespace VF.Utils {
          * multiplier : (-Infinity,Infinity)
          */
         public static VFMotion Add(string name, VFAParam output, params (Value input,float multiplier)[] components) {
+            var terms = components
+                .GroupBy(pair => pair.input.param?.name ?? VFBlendTreeDirect.AlwaysOneParam)
+                .Select(group => (input: group.Key, multiplier: group.Sum(pair =>
+                    pair.multiplier * (pair.input.param == null ? pair.input.constt : 1))))
+                .Where(pair => pair.multiplier != 0)
+                .ToArray();
+            // Cancellation still needs an explicit writer, including when output has a nonzero default.
+            if (terms.Length == 0) return output.MakeSetter(0);
+
             var clipCache = new Dictionary<float, VFClip>();
             VFMotion MakeCachedSetter(float multiplier) {
                 if (clipCache.TryGetValue(multiplier, out var cached)) return cached;
                 return clipCache[multiplier] = output.MakeSetter(multiplier);
             }
 
-            var motionComponents = components.Select(pair => {
-                if (pair.input.param != null) {
-                    return (pair.input.param, MakeCachedSetter(pair.multiplier));
-                } else {
-                    return (VFBlendTreeDirect.AlwaysOneParam, MakeCachedSetter(pair.input.constt * pair.multiplier));
-                }
-            }).ToArray();
-
-            return Add(name, motionComponents);
+            return Add(name, terms.Select(pair => (pair.input, MakeCachedSetter(pair.multiplier))).ToArray());
         }
         
         /**
@@ -296,17 +347,32 @@ namespace VF.Utils {
         }
 
         /**
-         * Delays by 2 frames
+         * Returns 1 / (input * inputMultiplier), with a runtime minimum denominator of 0.0001.
+         * Uses two AAP stages.
+         * If idleTree is supplied, this instance computes the active branch and idleTree assumes the input's default.
          */
-        public VFAParam Invert(string name, VFAParam input) {
-            var def = input.GetDefault() == 0 ? 0 : 1f / input.GetDefault();
+        public VFAParam Invert(
+            string name,
+            VFAParam input,
+            float inputMultiplier = 1,
+            VFBlendTreeDirect idleTree = null
+        ) {
+            var inputDefault = input.GetDefault() * inputMultiplier;
+            var def = inputDefault == 0 ? 0 : 1f / inputDefault;
             var output = controller.CreateUniqueFloat(name, def: def);
-            var tmp = Add($"{name}/Tmp", (input, 10000), (-1, 1));
+            var tmp = Add($"{name}/Tmp", (input, 10000 * inputMultiplier), (-1, 1));
             var tree = VFBlendTreeDirect.Create(name);
             tree.SetNormalizedBlendValues(true);
-            tree.Add(tmp, VFClip.Create());
+            // Cover the remainder with an explicit zero, rather than Unity's parameter default.
+            tree.Add(tmp, output.MakeSetter(0));
             tree.Add(output.MakeSetter(10000));
             directTree.Add(tree);
+            if (idleTree != null) {
+                // Seed both stages so re-entry starts from the idle denominator.
+                var idle = output.MakeSetter(1 / Math.Max(inputDefault, 0.0001f));
+                idle.SetAap(tmp, tmp.GetDefault());
+                idleTree.Add(idle);
+            }
             return output;
         }
 
@@ -317,14 +383,6 @@ namespace VF.Utils {
             return output;
         }
 
-        public VFAParam Max(VFAParam a, VFAParam b, string name = null) {
-            name = name ?? $"MAX({a},{b})";
-            return SetValueWithConditions(name,
-                (a, GreaterThan(a, b)),
-                (b, null)
-            );
-        }
-        
         /**
          * a : [0,Infinity)
          * b : [0,Infinity) (may be negative if constant)
@@ -343,9 +401,10 @@ namespace VF.Utils {
             return output;
         }
 
-        public void MultiplyInPlace(VFAParam output, VFAParam multiplier, VFAParam existing) {
+        public void MultiplyInPlace(VFAParam output, VFAParam multiplier, VFAParam existing, float factor = 1) {
             var oldBinding = VFBinding.MakeAnimatorBinding(existing.name);
             var newBinding = oldBinding.WithPropertyName(output);
+            var additions = new List<(VFBlendTreeDirect tree, VFAParam multiplier, VFClip clip)>();
             foreach (var tree in new AnimatorIterator.Trees().From(directTree)) {
                 tree.RewriteChildren(child => {
                     if (!(child.motion is VFClip oldClip)) return child;
@@ -353,29 +412,44 @@ namespace VF.Utils {
                     if (oldCurve == null) return child;
                     if (oldCurve.FloatCurve.keys.Length == 1 && oldCurve.FloatCurve.keys[0].value == 0) return child;
 
-                    var newClip = VFClip.Create($"{output.name} = {oldCurve.FloatCurve.keys[0].value}");
-                    var newCurve = oldCurve.Clone();
-                    newClip.SetCurve(newBinding, newCurve);
-                    var newTree = VFBlendTreeDirect.Create(oldClip.name);
-                    newTree.Add(oldClip);
-                    newTree.Add(multiplier, newClip);
-
-                    child.motion = newTree;
+                    var group = multipliedClips.GetOrCreate(oldClip, () => {
+                        var groupTree = VFBlendTreeDirect.Create(oldClip.name);
+                        groupTree.Add(oldClip);
+                        return (tree: groupTree, outputs: new Dictionary<string, VFClip>());
+                    });
+                    var outputs = group.outputs.GetOrCreate(multiplier.name, () => {
+                        var clip = VFClip.Create($"{oldClip.name} * {multiplier.name}");
+                        // Do not append children while RewriteChildren is enumerating them.
+                        additions.Add((group.tree, multiplier, clip));
+                        return clip;
+                    });
+                    outputs.SetCurve(newBinding, oldCurve.Scale(factor));
+                    // A later conversion can find the source inside its existing group.
+                    // Add its binding to the shared weighted clip instead of nesting again.
+                    if (tree != (VFMotion)group.tree) child.motion = group.tree;
                     return child;
                 });
             }
+            foreach (var (tree, weight, clip) in additions) tree.Add(weight, clip);
         }
         
         public void CopyInPlace(VFAParam existing, string output, float multiplier = 1f) {
+            // This output is a calculated copy, so its default follows the source too.
+            var target = controller.GetOrCreateFloat(output);
+            target.SetDefault(existing.GetDefault() * multiplier);
             var oldBinding = VFBinding.MakeAnimatorBinding(existing.name);
             var newBinding = oldBinding.WithPropertyName(output);
+            var found = false;
             foreach (var clip in new AnimatorIterator.Clips().From(directTree)) {
                 var curve = clip.GetCurve(oldBinding, true);
                 if (curve != null) {
                     curve = curve.Scale(multiplier);
                     clip.SetCurve(newBinding, curve);
+                    found = true;
                 }
             }
+            // Measurement constants have defaults but no animated writing curves.
+            if (!found) directTree.Add(target.MakeSetter(target.GetDefault()));
         }
     }
 }

@@ -1,17 +1,16 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using UnityEditor;
+using UnityEngine;
 using VF.Exceptions;
 using VF.Injector;
 using VF.Menu;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
-using VRC.SDK3.Dynamics.Contact.Components;
-using VRC.SDK3.Dynamics.PhysBone.Components;
 using VRC.SDKBase;
+using ControlType = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control.ControlType;
 
 namespace VF.Service.Compressor {
     /**
@@ -36,7 +35,6 @@ namespace VF.Service.Compressor {
 
             var drivenParams = new HashSet<string>();
             var addDrivenParams = new HashSet<string>();
-            var useBadPriorityMethod = false;
 
             // Avoid making this clone controllers
             foreach (var drivenParam in controllers.GetAllUsedControllers()
@@ -47,14 +45,11 @@ namespace VF.Service.Compressor {
                 if (drivenParam.type == VRC_AvatarParameterDriver.ChangeType.Add) addDrivenParams.Add(drivenParam.name);
             }
 
-            var attemptOptions = new Func<ParamSelectionOptions>[] {
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.RadialPuppet } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.Toggle } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.RadialPuppet, VRCExpressionsMenu.Control.ControlType.Toggle } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.TwoAxisPuppet, VRCExpressionsMenu.Control.ControlType.FourAxisPuppet } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.RadialPuppet, VRCExpressionsMenu.Control.ControlType.TwoAxisPuppet, VRCExpressionsMenu.Control.ControlType.FourAxisPuppet } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.Toggle, VRCExpressionsMenu.Control.ControlType.TwoAxisPuppet, VRCExpressionsMenu.Control.ControlType.FourAxisPuppet } },
-                () => new ParamSelectionOptions { allowedMenuTypes = new [] { VRCExpressionsMenu.Control.ControlType.RadialPuppet, VRCExpressionsMenu.Control.ControlType.Toggle, VRCExpressionsMenu.Control.ControlType.TwoAxisPuppet, VRCExpressionsMenu.Control.ControlType.FourAxisPuppet } },
+            // Each group is one bit. Later groups are tried after all combinations of earlier groups.
+            var groups = new[] {
+                new[] { ControlType.RadialPuppet },
+                new[] { ControlType.Toggle },
+                new[] { ControlType.TwoAxisPuppet, ControlType.FourAxisPuppet }
             };
 
             var bestCost = originalCost;
@@ -62,15 +57,13 @@ namespace VF.Service.Compressor {
             var bestParameterOptions = new ParamSelectionOptions();
             var bestWasSuccess = false;
             var bestTime = 0f;
-            foreach (var attemptOptionFunc in attemptOptions) {
-                var options = attemptOptionFunc.Invoke();
-                var decision = GetParamsToOptimize(paramz, options.allowedMenuTypes.ToImmutableHashSet(), addDrivenParams, originalCost, useBadPriorityMethod);
+            for (var mask = 1; mask < (1 << groups.Length); mask++) {
+                var options = new ParamSelectionOptions {
+                    allowedMenuTypes = groups.Where((_, bit) => (mask & (1 << bit)) != 0).SelectMany(group => group).ToArray()
+                };
+                var decision = GetParamsToOptimize(paramz, options.allowedMenuTypes.ToImmutableHashSet(), addDrivenParams, originalCost);
                 var cost = decision.GetFinalCost(originalCost);
                 var batchCount = decision.GetBatchCount();
-                if (useBadPriorityMethod && batchCount > 255) {
-                    // Bad priority method only supports up to 255 batches
-                    continue;
-                }
                 var syncTime = batchCount * ParameterCompressorService.BATCH_TIME;
                 if (bestWasSuccess) {
                     // If we already have a working solution,
@@ -100,24 +93,8 @@ namespace VF.Service.Compressor {
                 }, includeWrites: false);
             }
 
-            var contactParams = new HashSet<string>();
-            foreach (var c in avatarObject.GetComponentsInSelfAndChildren<VRCContactReceiver>()) {
-                contactParams.UnionWith(ContactReceiverUtils.GetParameterNames(c));
-            }
-#if VRCSDK_HAS_VRCRAYCAST
-            foreach (var c in avatarObject.GetComponentsInSelfAndChildren<VRCRaycast>()) {
-                contactParams.Add(c.Parameter + "_Hit");
-                contactParams.Add(c.Parameter + "_Ratio");
-                contactParams.Add(c.Parameter + "_Distance");
-            }
-#endif
-            foreach (var c in avatarObject.GetComponentsInSelfAndChildren<VRCPhysBone>()) {
-                contactParams.Add(c.parameter + "_IsGrabbed");
-                contactParams.Add(c.parameter + "_Angle");
-                contactParams.Add(c.parameter + "_Stretch");
-                contactParams.Add(c.parameter + "_Squish");
-                contactParams.Add(c.parameter + "_IsPosed");
-            }
+            var contactParams = avatarObject.GetComponentsInSelfAndChildren<MonoBehaviour>()
+                .SelectMany(component => component.GetVrcParameterNames()).ToImmutableHashSet();
 
             var allMenuParamsStr = GetParamsUsedInMenu(null);
             var buttonMenuParamsStr = GetParamsUsedInMenu(new [] {VRCExpressionsMenu.Control.ControlType.Button,VRCExpressionsMenu.Control.ControlType.SubMenu}.ToImmutableHashSet());
@@ -243,23 +220,20 @@ namespace VF.Service.Compressor {
             IEnumerable<VRCExpressionParameters.Parameter> paramz,
             ISet<VRCExpressionsMenu.Control.ControlType> allowedMenuTypes,
             ISet<string> addDriven,
-            int originalCost,
-            bool useBadPriorityMethod
+            int originalCost
         ) {
             var eligible = new List<VRCExpressionParameters.Parameter>();
             var usedInMenu = GetParamsUsedInMenu(allowedMenuTypes);
 
             foreach (var param in paramz) {
                 if (!param.IsNetworkSynced()) continue;
-                if (!param.HasStandardNetworkEncoding()) continue;
                 if (!usedInMenu.Contains(param.name)) continue;
                 if (addDriven.Contains(param.name) && !allowedMenuTypes.Contains(VRCExpressionsMenu.Control.ControlType.FourAxisPuppet)) continue;
                 eligible.Add(param);
             }
 
             var decision = new OptimizationDecision {
-                compress = eligible,
-                useBadPriorityMethod = useBadPriorityMethod
+                compress = eligible
             };
             decision.Optimize(originalCost);
 

@@ -62,8 +62,10 @@ namespace VF.Menu {
         public const int sceneDirtyLoggerPriority = utilitiesPriority + 14;
         public const string logExternalSceneReferences = utilities + "Log External Scene References";
         public const int logExternalSceneReferencesPriority = utilitiesPriority + 15;
-        public const string logVfInitTimings = utilities + "Log VFInit Timings";
+        public const string logVfInitTimings = utilities + "Log Timings";
         public const int logVfInitTimingsPriority = utilitiesPriority + 16;
+        public const string logAvatarPreprocessors = utilities + "Log Avatar Preprocessors";
+        public const int logAvatarPreprocessorsPriority = utilitiesPriority + 17;
 
         public const string settings = prefix + "Settings/";
         public const int settingsPriority = 1312;
@@ -76,7 +78,7 @@ namespace VF.Menu {
         public const int constrainedProportionsPriority = settingsPriority + 100;
         public const string hapticToggle = settings + "Enable SPS Haptics";
         public const int hapticTogglePriority = settingsPriority + 101;
-        public const string dpsAutoUpgrade = settings + "Auto-Upgrade DPS with contacts";
+        public const string dpsAutoUpgrade = settings + "Automatically upgrade DPS and TPS to SPS";
         public const int dpsAutoUpgradePriority = settingsPriority + 102;
         public const string boundingBoxFix = settings + "Automatically fix bounding boxes";
         public const int boundingBoxFixPriority = settingsPriority + 103;

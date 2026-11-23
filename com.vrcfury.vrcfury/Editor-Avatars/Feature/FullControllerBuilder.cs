@@ -169,28 +169,22 @@ namespace VF.Feature {
                 avatarMenu.MergeMenu(prefix, copy);
             }
 
-            foreach (var receiver in GetBaseObject(model, featureBaseObject).GetComponentsInSelfAndChildren<VRCContactReceiver>()) {
-                if (ContactReceiverUtils.GetParameterNames(receiver).Any(rewrittenParams.ContainsKey)) {
-                    receiver.parameter = RewriteParamName(receiver.parameter);
-                }
-            }
+            foreach (var component in GetBaseObject(model, featureBaseObject).GetComponentsInSelfAndChildren<MonoBehaviour>()) {
+                if (!component.GetVrcParameterNames().Any(rewrittenParams.ContainsKey)) continue;
+                switch (component) {
+                    case VRCContactReceiver receiver:
+                        receiver.parameter = RewriteParamName(receiver.parameter);
+                        break;
+                    case VRCPhysBone physbone:
+                        physbone.parameter = RewriteParamName(physbone.parameter);
+                        break;
 #if VRCSDK_HAS_VRCRAYCAST
-            foreach (var raycast in GetBaseObject(model, featureBaseObject).GetComponentsInSelfAndChildren<VRCRaycast>()) {
-                if (rewrittenParams.ContainsKey(raycast.Parameter + "_Hit") 
-                    || rewrittenParams.ContainsKey(raycast.Parameter + "_Ratio")
-                    || rewrittenParams.ContainsKey(raycast.Parameter + "_Distance")) {
-                    raycast.Parameter = RewriteParamName(raycast.Parameter);
-                }
-            }
+                    case VRCRaycast raycast:
+                        raycast.Parameter = RewriteParamName(raycast.Parameter);
+                        break;
 #endif
-            foreach (var physbone in GetBaseObject(model, featureBaseObject).GetComponentsInSelfAndChildren<VRCPhysBone>()) {
-                if (rewrittenParams.ContainsKey(physbone.parameter + "_IsGrabbed")
-                    || rewrittenParams.ContainsKey(physbone.parameter + "_Angle")
-                    || rewrittenParams.ContainsKey(physbone.parameter + "_Stretch")
-                    || rewrittenParams.ContainsKey(physbone.parameter + "_Squish")
-                    || rewrittenParams.ContainsKey(physbone.parameter + "_IsPosed")
-                ) {
-                    physbone.parameter = RewriteParamName(physbone.parameter);
+                    default:
+                        throw new Exception("No VRC parameter rename handler for " + component.GetType().FullName);
                 }
             }
 
@@ -351,23 +345,26 @@ namespace VF.Feature {
         
         private readonly Dictionary<string, string> rewrittenParams = new Dictionary<string, string>();
 
+        internal IEnumerable<string> GetPrivateSyncedParameters() {
+            return model.prms.Select(p => p.parameters.Get())
+                .Where(asset => asset != null)
+                .SelectMany(asset => asset.parameters)
+                .Where(p => p.IsNetworkSynced())
+                .Select(p => p.name)
+                .Append(model.toggleParam)
+                .Where(name => !string.IsNullOrWhiteSpace(name) && GetGlobalParamName(name) == null);
+        }
+
         string RewriteParamName(string name) {
             if (!rewrittenParams.TryGetValue(name, out var cached)) {
-                cached = rewrittenParams[name] = RewriteParamNameUncached(name);
+                cached = rewrittenParams[name] = GetGlobalParamName(name) ?? uniqueParams.GetObjectScopedName(featureBaseObject, name);
             }
             return cached;
         }
-        private string RewriteParamNameUncached(string name) {
+        private string GetGlobalParamName(string name) {
             if (string.IsNullOrWhiteSpace(name)) return name;
             if (VRChatGlobalParams.Contains(name)) return name;
-            if (name == InhibitHandControlsParam) return uniqueParams.GetUniqueName(name);
-            if (model.allNonsyncedAreGlobal) {
-                var synced = model.prms.Any(p => {
-                    var prms = p.parameters.Get();
-                    return prms != null && prms.parameters.Any(param => param.name == name);
-                });
-                if (!synced) return name;
-            }
+            if (name == InhibitHandControlsParam) return null;
             
             var hasGogoParam = model.prms
                 .Select(p => p?.parameters?.Get())
@@ -406,11 +403,7 @@ namespace VF.Feature {
                 }
             }
 
-            if (isGlobal) {
-                return name;
-            } else {
-                return uniqueParams.GetUniqueName(name);
-            }
+            return isGlobal ? name : null;
         }
 
         private readonly HashSet<VFLayer> appendedLocomotionLayers = new HashSet<VFLayer>();
@@ -662,32 +655,53 @@ namespace VF.Feature {
                 var content = new VisualElement();
                 var sourceObjectProp = prop.FindPropertyRelative("sourceObject");
                 var sourceParamProp = prop.FindPropertyRelative("sourceParam");
-                void OnSourceObjectChange() {
+                void SelectDefaultIfInvalid() {
                     var sourceObject = sourceObjectProp.objectReferenceValue as GameObject;
                     if (sourceObject == null) return;
                     if (sourceObject.GetComponent<VRCFuryHapticPlug>() == null
                         && sourceObject.GetComponent<VRCFuryHapticSocket>() == null) return;
-                    if (VRCFuryHapticPlugEditor.ParseSpsMagicParam(sourceParamProp.stringValue) != null) return;
+                    if (VRCFuryHapticPlugEditor.ParseSpsMagicParam(sourceParamProp.stringValue,
+                        isSocket: sourceObject.GetComponent<VRCFuryHapticSocket>() != null) != null) return;
                     sourceParamProp.stringValue = VRCFuryHapticPlugEditor.SpsDepthMeters;
-                    sourceParamProp.serializedObject.ApplyModifiedProperties();
                 }
-                content.Add(VRCFuryEditorUtils.Prop(sourceObjectProp, "Source Object"));
-                content.Add(VRCFuryEditorUtils.OnChange(sourceObjectProp, OnSourceObjectChange));
-                content.Add(VRCFuryEditorUtils.RefreshOnChange(() => {
-                    var wrapper = new VisualElement();
+                var sourceField = new ObjectField { objectType = typeof(GameObject), name = "SourceObject" };
+                sourceField.SetValueWithoutNotify(sourceObjectProp.objectReferenceValue);
+                sourceField.RegisterValueChangedCallback(evt => {
+                    sourceObjectProp.objectReferenceValue = evt.newValue;
+                    SelectDefaultIfInvalid();
+                    prop.serializedObject.ApplyModifiedProperties();
+                });
+                content.Add(VRCFuryEditorUtils.Prop(null, "Source Object", fieldOverride: sourceField));
+                sourceField.TrackProperty(sourceObjectProp,
+                    p => sourceField.SetValueWithoutNotify(p.objectReferenceValue));
+                var showingSpsEditor = false;
+                content.Add(VRCFuryEditorUtils.RefreshOnTrigger(() => {
                     var sourceObject = sourceObjectProp.objectReferenceValue as GameObject;
-                    if (sourceObject != null) {
-                        if (sourceObject.GetComponent<VRCFuryHapticPlug>() != null
-                            || sourceObject.GetComponent<VRCFuryHapticSocket>() != null) {
-                            wrapper.Add(VRCFuryHapticPlugEditor.RenderSpsInjectParamEditor(prop));
-                        } else {
-                            wrapper.Add(VRCFuryEditorUtils.Warn("This object doesn't contain any injectable parameters"));
-                        }
-                    } else {
-                        wrapper.Add(VRCFuryEditorUtils.Prop(sourceParamProp, "Source Param"));
+                    var spsEditor = VRCFuryHapticPlugEditor.CanHandle(prop)
+                        ? VRCFuryHapticPlugEditor.RenderSpsInjectParamEditor(prop) : null;
+                    showingSpsEditor = spsEditor != null;
+                    if (spsEditor != null) return spsEditor;
+                    var wrapper = new VisualElement();
+                    if (sourceObject != null && sourceObject.GetComponent<VRCFuryHapticPlug>() == null
+                        && sourceObject.GetComponent<VRCFuryHapticSocket>() == null) {
+                        wrapper.Add(VRCFuryEditorUtils.Warn("This object doesn't contain any injectable parameters"));
                     }
+                    var field = new TextField { name = "SourceParam" };
+                    field.SetValueWithoutNotify(sourceParamProp.stringValue);
+                    field.RegisterValueChangedCallback(evt => {
+                        sourceParamProp.stringValue = evt.newValue;
+                        if (string.IsNullOrEmpty(evt.newValue)) SelectDefaultIfInvalid();
+                        prop.serializedObject.ApplyModifiedProperties();
+                    });
+                    wrapper.Add(VRCFuryEditorUtils.Prop(null, "Source Param", fieldOverride: field));
+                    field.TrackProperty(sourceParamProp, p => field.SetValueWithoutNotify(p.stringValue));
                     return wrapper;
-                }, sourceObjectProp));
+                }, prop.serializedObject, out var refresh));
+                content.TrackProperty(sourceObjectProp, _ => refresh());
+                content.TrackProperty(sourceParamProp, _ => {
+                    var handled = VRCFuryHapticPlugEditor.CanHandle(prop);
+                    if (handled != showingSpsEditor) refresh();
+                });
                 content.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("targetParam"), "Target Param"));
                 return content;
             }
@@ -787,7 +801,6 @@ namespace VF.Feature {
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("rootBindingsApplyToAvatar"), "Root bindings always apply to avatar (Basically only for gogoloco)"));
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("toggleParam"), "(Deprecated) Toggle using param"));
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("rootObjOverride"), "(Deprecated) Root object override"));
-            adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("allNonsyncedAreGlobal"), "(Deprecated) Make all unsynced params global"));
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("allowMissingAssets"), "(Deprecated) Don't fail if assets are missing"));
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("injectSpsDepthParam"), "(Deprecated) Inject nearest SPS depth (use Inject Parameters instead)"));
             adv.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("injectSpsVelocityParam"), "(Deprecated) Inject nearest SPS velocity (use Inject Parameters instead)"));
@@ -800,7 +813,7 @@ namespace VF.Feature {
                 System.Action refreshWarnings = null;
                 void ScheduleRefreshWarnings() {
                     scheduledRefresh?.Pause();
-                    scheduledRefresh = content.schedule.Execute(() => {
+                    scheduledRefresh = content.ScheduleSafe(() => {
                         scheduledRefresh = null;
                         refreshWarnings?.Invoke();
                     }).StartingIn(2000);

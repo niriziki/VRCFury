@@ -9,6 +9,8 @@ using Debug = UnityEngine.Debug;
 
 namespace VF.Exceptions {
     internal static class VRCFExceptionUtils {
+        public const string NewerVrcsdkRequired = "This feature requires a newer version of the VRCSDK. Please update to the latest VRCSDK release.";
+
         // SPS-NDMF: the release transform rewrites namespaces but not string literals, so the
         // root has to come from a type in this assembly rather than a hardcoded "VF".
         private static readonly string OwnNamespaceRoot =

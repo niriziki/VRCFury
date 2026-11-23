@@ -11,8 +11,12 @@ import { ZipArchive } from 'archiver';
 import { once } from 'node:events';
 
 const [vrcfuryRepoPathArg, versionManifestRepoPathArg] = process.argv.slice(2);
+const sourceCommit = process.env.GITHUB_SHA;
 if (!vrcfuryRepoPathArg || !versionManifestRepoPathArg) {
     throw new Error('Usage: bundle.js <vrcfury-repo-path> <version-manifest-repo-path>');
+}
+if (!sourceCommit) {
+    throw new Error('GITHUB_SHA must be set to the tested source commit');
 }
 
 const updatesJsonPath = path.join(versionManifestRepoPathArg, 'updates.json');
@@ -101,12 +105,10 @@ try {
             existingVcc.versions[version] = vccPackage;
         }
 
-        await spawn('git', [ 'config', '--global', 'user.email', 'noreply@vrcfury.com' ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
-        await spawn('git', [ 'config', '--global', 'user.name', 'VRCFury Releases' ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
-        await spawn('git', [ 'commit', '-m', `${json.displayName} v${version}`, path.relative(vrcfuryRepoPathArg, packageJsonPath) ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
-        await spawn('git', [ 'tag', tagName ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
-        await spawn('git', [ 'push', 'origin', tagName ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
-        await spawn('git', [ 'checkout', process.env.GITHUB_SHA ], { stdio: "inherit", cwd: vrcfuryRepoPathArg });
+        await spawn('git', [ 'push', 'origin', `${sourceCommit}:refs/tags/${tagName}` ], {
+            stdio: "inherit",
+            cwd: vrcfuryRepoPathArg
+        });
 
         await spawn('gh', [
             'release',
@@ -168,6 +170,9 @@ async function rmdir(path) {
         await fs.rm(path, {recursive: true});
     }
 }
+async function packageEntries(dir) {
+    return (await fs.readdir(dir)).filter(name => name !== 'Tests' && name !== 'Tests.meta');
+}
 async function createTar(dir, outputFilename) {
     await tarCreate({
         gzip: true,
@@ -176,7 +181,7 @@ async function createTar(dir, outputFilename) {
         portable: true,
         noMtime: true,
         prefix: 'package/'
-    }, await fs.readdir(dir));
+    }, await packageEntries(dir));
 }
 async function createZip(dir, outputFilename) {
     const output = fsPlain.createWriteStream(outputFilename);
@@ -189,7 +194,14 @@ async function createZip(dir, outputFilename) {
         once(archive, 'error').then(([error]) => Promise.reject(error))
     ]);
     archive.pipe(output);
-    archive.directory(dir, false);
+    for (const name of await packageEntries(dir)) {
+        const source = path.join(dir, name);
+        if ((await fs.stat(source)).isDirectory()) {
+            archive.directory(source, name);
+        } else {
+            archive.file(source, { name });
+        }
+    }
     await archive.finalize();
     await streamClosed;
 }

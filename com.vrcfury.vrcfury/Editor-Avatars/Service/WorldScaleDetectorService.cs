@@ -13,7 +13,7 @@ using Random = UnityEngine.Random;
 namespace VF.Service {
     /**
      * "Fixes" https://feedback.vrchat.com/bug-reports/p/scalefactor-is-not-synchronized-to-late-joiners-or-existing-players-in-newly-joi
-     * by placing a contact receiver at an upload-scale-normalized local offset, then using the synced proximity
+     * by placing a contact receiver at an upload-scale-normalized local offset, then using its proximity
      * value to reconstruct the target's live world scale.
      */
     [VFService]
@@ -24,16 +24,17 @@ namespace VF.Service {
         [VFAutowired] private readonly OverlappingContactsFixService overlappingService;
         [VFAutowired] private readonly DbtLayerService dbtLayerService;
         [VFAutowired] private readonly IsObjectEnabledService isObjectEnabledService;
+        [VFAutowired] private readonly ObjectTreeService objectTrees;
 
         private const string Tag = "VRCF_WSD";
         private const float ContactRadius = 1f;
-        private const float MaxDetectedScale = 100f;
+        internal const float MaxDetectedScale = 100f;
 
         private readonly Lazy<VFBlendTreeDirect> directTree;
         private readonly Lazy<BlendtreeMath> math;
         private readonly Lazy<Vector3> offset;
         private readonly Lazy<VFGameObject> senderObject;
-        private readonly Dictionary<VFGameObject, VFAParam> cache = new Dictionary<VFGameObject, VFAParam>();
+        private readonly Dictionary<VFGameObject, (VFAParam raw, float multiplier, Lazy<VFAParam> inverse)> cache = new();
 
         public WorldScaleDetectorService() {
             directTree = new Lazy<VFBlendTreeDirect>(() => dbtLayerService.Create());
@@ -46,16 +47,60 @@ namespace VF.Service {
             senderObject = new Lazy<VFGameObject>(CreateSender);
         }
 
-        [CanBeNull]
-        // Returns the live absolute world scale of localSpace.
-        public VFAParam GetWorldScale(VFGameObject localSpace, string name) {
-            return cache.GetOrCreate(localSpace, () => Create(localSpace, name));
+        // Applies local property values using raw scale, without an intermediate AAP.
+        public void AddScaledProp(
+            VFGameObject scaleReference,
+            IList<(UnityEngine.Component component, string PropertyName, float LocalValue)> properties,
+            VFBlendTreeDirect tree = null,
+            float offset = 0
+        ) {
+            var (rawScale, multiplier) = GetRawWorldScaleWithMultiplier(scaleReference, "Property scale compensation");
+            if (rawScale == null) return;
+            tree ??= objectTrees.Get(scaleReference);
+            // Prevent Unity from adding authored defaults when the raw weight is below one.
+            var baseClip = VFClip.Create("Scale compensation base");
+            tree.Add(baseClip);
+            var scaleClip = VFClip.Create("Scale compensation scaled");
+            tree.Add(rawScale, scaleClip);
+            // Unity fills missing scale axes from the transform's defaults. Keep
+            // those axes constant instead of adding them again at the raw weight.
+            foreach (var prop in properties) {
+                if (prop.component is Transform transform && prop.PropertyName.StartsWith("m_LocalScale.")) {
+                    baseClip.SetScale(transform, transform.localScale);
+                    scaleClip.SetScale(transform, Vector3.zero);
+                }
+            }
+            foreach (var prop in properties) {
+                scaleClip.SetCurve(prop.component, prop.PropertyName, prop.LocalValue * multiplier);
+                baseClip.SetCurve(prop.component, prop.PropertyName, offset);
+            }
+        }
+
+        // Multiply the raw receiver value by this factor to get absolute world scale.
+        public (VFAParam raw, float multiplier) GetRawWorldScaleWithMultiplier(VFGameObject localSpace, string name) {
+            var detector = GetDetector(localSpace, name);
+            return (detector.raw, detector.multiplier);
         }
 
         [CanBeNull]
-        private VFAParam Create(VFGameObject localSpace, string name) {
+        // Supply an explicit receiver parameter name on the first request.
+        public VFAParam GetRawWorldScale(VFGameObject localSpace, string name, string parameterName = null) {
+            return GetDetector(localSpace, name, parameterName).raw;
+        }
+
+        [CanBeNull]
+        public VFAParam GetInverseWorldScale(VFGameObject localSpace, string name) {
+            return GetDetector(localSpace, name).inverse?.Value;
+        }
+
+        private (VFAParam raw, float multiplier, Lazy<VFAParam> inverse) GetDetector(
+            VFGameObject localSpace, string name, string parameterName = null) =>
+            cache.GetOrCreate(localSpace, () => Create(localSpace, name, parameterName));
+
+        private (VFAParam raw, float multiplier, Lazy<VFAParam> inverse) Create(
+            VFGameObject localSpace, string name, string parameterName) {
             if (!BuildTargetUtils.IsDesktop()) {
-                return null;
+                return default;
             }
 
             var outerObj = GameObjects.Create(name, senderObject.Value.parent);
@@ -72,8 +117,9 @@ namespace VF.Service {
 
             overlappingService.Activate();
 
+            var multiplier = MaxDetectedScale * localSpace.worldScale.x;
             var innerObj = GameObjects.Create("Inner", outerObj);
-            innerObj.localPosition = new Vector3(ContactRadius / (MaxDetectedScale * localSpace.worldScale.x), 0, 0);
+            innerObj.localPosition = new Vector3(ContactRadius / multiplier, 0, 0);
             ConstraintUtils.MakeWorldSpace(innerObj);
 
             var localReceiver = innerObj.AddComponent<VRCContactReceiver>();
@@ -81,7 +127,9 @@ namespace VF.Service {
             localReceiver.receiverType = ContactReceiver.ReceiverType.Proximity;
             localReceiver.collisionTags.Add(Tag);
             localReceiver.radius = ContactRadius;
-            var receiverParam = fx.CreateUniqueFloat($"WSD - {name} - Rcv", def: 1 / MaxDetectedScale);
+            var receiverParam = parameterName == null
+                ? fx.CreateUniqueFloat($"WSD - {name} - Rcv", 1 / MaxDetectedScale)
+                : fx.GetOrCreateFloat(parameterName, 1 / MaxDetectedScale);
             localReceiver.parameter = receiverParam;
 
             var receiverOn = VFClip.Create($"WSD - {name} - On");
@@ -89,7 +137,11 @@ namespace VF.Service {
             directTree.Value.Add(BlendtreeMath.GreaterThan(isObjectEnabledService.Get(localSpace), 0)
                 .create(receiverOn, null));
 
-            return math.Value.Multiply($"WSD - {name} - Final", receiverParam, MaxDetectedScale * localSpace.worldScale.x);
+            return (
+                receiverParam,
+                multiplier,
+                new Lazy<VFAParam>(() => math.Value.Invert($"WSD - {name} - Inverse", receiverParam, multiplier))
+            );
         }
 
         private VFGameObject CreateSender() {

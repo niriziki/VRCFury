@@ -17,18 +17,19 @@ namespace VF.Service {
         [VFAutowired] private readonly VRCAvatarDescriptor avatar;
         [VFAutowired] private readonly VRCFObjectPathCache objectPaths;
         [VFAutowired] private readonly IAvatarOutput avatarOutput;
+        [VFAutowired] private readonly ExpressionParamsService expressionParams;
         [VFAutowired] private readonly VRCFuryInjector injector;
         private readonly Lazy<UniqueParamService> uniqueParams;
-        [VFAutowired] private readonly ExpressionParamsService expressionParams;
+
+        public ControllersService() {
+            uniqueParams = new Lazy<UniqueParamService>(() => injector.GetService<UniqueParamService>());
+        }
 
         private readonly Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController> _controllers
             = new Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController>();
         private bool applyBaseMask = true;
-
-        public ControllersService() {
-            // The allocator also depends on this service, so resolve it only when allocating a name.
-            uniqueParams = new Lazy<UniqueParamService>(() => injector.GetService<UniqueParamService>());
-        }
+        private readonly Dictionary<VFAvatarController, (HashSet<VFLayer> layers, HashSet<string> parameters)> originals
+            = new Dictionary<VFAvatarController, (HashSet<VFLayer>, HashSet<string>)>();
 
         public VFAvatarController GetController(VRCAvatarDescriptor.AnimLayerType type) {
             return _controllers.GetOrCreate(type, () => MakeController(type));
@@ -46,7 +47,7 @@ namespace VF.Service {
                     ObjectPaths = objectPaths,
                     ReverseObjectPaths = true
                 };
-                ctrl = applyBaseMask
+                ctrl = applyBaseMask && !globals.useOriginalAssets
                     ? VFControllerWithVrcType.Load(existingController, type, context)
                     : VFController.Load(existingController, context);
             }
@@ -57,8 +58,7 @@ namespace VF.Service {
                 ctrl,
                 type,
                 () => globals.currentFeatureNum,
-                () => globals.currentFeatureClipPrefix,
-                name => uniqueParams.Value.GetUniqueName(name),
+                name => uniqueParams.Value.GetInternalName(name),
                 layerSourceService,
                 expressionParams
             );
@@ -68,12 +68,16 @@ namespace VF.Service {
                         isDefault ? LayerSourceService.VrcDefaultSource : LayerSourceService.AvatarDescriptorSource);
                 }
             }
+            if (globals.useOriginalAssets) {
+                originals[output] = (new HashSet<VFLayer>(output.GetLayers()), new HashSet<string>(output.parameters.Select(p => p.name)));
+            }
             return output;
         }
 
         public void ClearCache(bool applyBaseMask = true) {
             this.applyBaseMask = applyBaseMask;
             _controllers.Clear();
+            originals.Clear();
         }
 
         public void LoadAllControllers() {
@@ -96,6 +100,24 @@ namespace VF.Service {
                 .Concat(_controllers.Values)
                 .Distinct()
                 .ToArray();
+        }
+
+        public void CommitRemovals() {
+            if (!globals.useOriginalAssets) return;
+            foreach (var pair in originals) {
+                var controller = pair.Key;
+                var source = controller.GetSourceAsset() as AnimatorController;
+                if (source == null) continue;
+                var removedLayers = new HashSet<string>(pair.Value.layers.Except(controller.GetLayers())
+                    .Select(layer => layer.name));
+                var removedParams = new HashSet<string>(pair.Value.parameters.Except(controller.parameters.Select(p => p.name)));
+                if (removedLayers.Count == 0 && removedParams.Count == 0) continue;
+                // Cleanup only removes layers/declarations. Preserve all authored data on the surviving entries,
+                // rather than running build finalization (which normalizes types, defaults, and ordering).
+                source.layers = source.layers.Where(layer => !removedLayers.Contains(layer.name)).ToArray();
+                source.parameters = source.parameters.Where(parameter => !removedParams.Contains(parameter.name)).ToArray();
+                source.Dirty();
+            }
         }
 
     }

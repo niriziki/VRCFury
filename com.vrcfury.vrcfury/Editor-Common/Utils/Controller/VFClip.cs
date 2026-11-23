@@ -269,8 +269,9 @@ namespace VF.Utils.Controller {
             return curves.Keys.ToArray();
         }
 
-        internal (VFBinding, FloatOrObjectCurve)[] GetAllCurves() {
+        internal (VFBinding, FloatOrObjectCurve)[] GetAllCurves(Func<VFBinding, bool> filter = null) {
             return curves
+                .Where(pair => filter == null || filter(pair.Key))
                 .Select(pair => (pair.Key, pair.Value.Clone()))
                 .ToArray();
         }
@@ -387,7 +388,7 @@ namespace VF.Utils.Controller {
 
         internal override bool IsStatic() {
             if (originalSourceIsProxyClip) return false;
-            foreach (var (_, curve) in GetAllCurves()) {
+            foreach (var curve in curves.Values) {
                 if (curve.IsFloat) {
                     var keys = curve.FloatCurve.keys;
                     if (keys.All(key => key.time != 0)) return false;
@@ -403,7 +404,7 @@ namespace VF.Utils.Controller {
 
         internal override bool IsTwoState() {
             var times = new HashSet<float>();
-            foreach (var (_, curve) in GetAllCurves()) {
+            foreach (var curve in curves.Values) {
                 if (curve.IsFloat) {
                     times.UnionWith(curve.FloatCurve.keys.Select(key => key.time));
                 } else {
@@ -430,7 +431,7 @@ namespace VF.Utils.Controller {
         }
 
         internal override bool IsEmptyOrZeroLength() {
-            return GetLengthInSeconds() == 0 || GetAllBindings().Length == 0;
+            return GetLengthInSeconds() == 0 || curves.Count == 0;
         }
 
         internal override VFMotion EvaluateMotion(float fraction) {
@@ -553,8 +554,9 @@ namespace VF.Utils.Controller {
                 void ProcessArray(string arrayPath) {
                     var array = so.FindProperty(arrayPath);
                     var length = array?.arraySize ?? 0;
-                    for (var i = 0; i < length; i++) {
-                        var element = array.GetArrayElementAtIndex(i);
+                    if (length == 0) return;
+                    var element = array.GetArrayElementAtIndex(0);
+                    for (var i = 0; i < length; i++, element.Next(false)) {
                         var rotationOrderProp = element.FindPropertyRelative("curve.m_RotationOrder");
                         if (rotationOrderProp == null || rotationOrderProp.propertyType != SerializedPropertyType.Integer) continue;
                         var rotationOrder = rotationOrderProp.intValue;
@@ -582,8 +584,9 @@ namespace VF.Utils.Controller {
                 void ProcessArray(string arrayPath) {
                     var array = so.FindProperty(arrayPath);
                     var length = array?.arraySize ?? 0;
-                    for (var i = 0; i < length; i++) {
-                        var element = array.GetArrayElementAtIndex(i);
+                    if (length == 0) return;
+                    var element = array.GetArrayElementAtIndex(0);
+                    for (var i = 0; i < length; i++, element.Next(false)) {
                         var pathProp = element.FindPropertyRelative("path");
                         if (pathProp == null || pathProp.propertyType != SerializedPropertyType.String) continue;
                         var path = pathProp.stringValue;

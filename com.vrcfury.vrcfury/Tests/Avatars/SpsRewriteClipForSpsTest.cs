@@ -5,26 +5,29 @@ using nadena.dev.ndmf.animator;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using VF.Component;
 using VF.Plugin.Passes;
 using VF.Service;
 using VF.Utils;
+using VF.Utils.Controller;
 
 namespace VF.Tests {
     /// <summary>
     /// Runs the real upstream rewrite (BakeHapticPlugsService.RewriteClipForSps)
     /// through the SpsExternalAnimationRewritePass bridge, covering the external
-    /// animation cases beyond Animated Toggle: resolver propagation,
-    /// MeshRenderer-to-SkinnedMeshRenderer retargeting, SPS blendshape remapping,
-    /// and material-swap patching. configureMaterial is a recording stand-in here;
-    /// the real SpsPatcher behavior is only observable in a full build.
+    /// animation cases: Animated Toggle, MeshRenderer-to-SkinnedMeshRenderer
+    /// retargeting, SPS blendshape remapping, and material-swap patching.
+    /// configureMaterial is a recording stand-in here; the real SpsPatcher
+    /// behavior is only observable in a full build.
     /// </summary>
     [Category("VRCFury")]
     public class SpsRewriteClipForSpsTest {
+        private const string EnabledParameter = "Plug/SPS Enabled";
+
         private GameObject avatar;
         private VFGameObject plug;
         private SkinnedMeshRenderer skin;
         private VFGameObject bakeRoot;
-        private MeshRenderer resolver;
 
         private Material originalMat;
         private Material patchedMat;
@@ -48,24 +51,29 @@ namespace VF.Tests {
             skin = plugObj.AddComponent<SkinnedMeshRenderer>();
             originalMat = new Material(Shader.Find("Standard"));
             skin.sharedMaterials = new[] { originalMat };
+            var plugComponent = plugObj.AddComponent<VRCFuryHapticPlug>();
             bakeRoot = NewChild("BakeRoot", plugObj);
-            resolver = NewChild("Resolver", plugObj).AddComponent<MeshRenderer>();
 
             patchedMat = new Material(Shader.Find("Standard"));
             patchedSlots = new List<int>();
 
             // RewriteClipForSps only touches avatarBindingStateService (for material
-            // slot parsing, which is stateless), so uninitialized instances suffice.
+            // slot parsing, which is stateless) and the plug's enabled parameter, which
+            // the build has already created by the time external clips are rewritten,
+            // so uninitialized instances with those two fields filled in suffice.
             bake = (BakeHapticPlugsService)FormatterServices.GetUninitializedObject(typeof(BakeHapticPlugsService));
             var bindingState = (AvatarBindingStateService)FormatterServices.GetUninitializedObject(typeof(AvatarBindingStateService));
-            typeof(BakeHapticPlugsService)
-                .GetField("avatarBindingStateService", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                .SetValue(bake, bindingState);
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            typeof(BakeHapticPlugsService).GetField("avatarBindingStateService", flags).SetValue(bake, bindingState);
+            typeof(BakeHapticPlugsService).GetField("enabledWeights", flags).SetValue(bake,
+                new Dictionary<VRCFuryHapticPlug, VFAParam> {
+                    [plugComponent] = VFController.Create().GetOrCreateFloat(EnabledParameter),
+                });
 
             rewrite = new BakeHapticPlugsService.SpsRewriteToDo {
                 plugObject = plug,
                 skin = skin,
-                resolverRenderer = resolver,
                 bakeRoot = bakeRoot,
                 spsBlendshapes = new List<string> { "Foo" },
                 configureMaterial = (slot, mat) => {
@@ -80,7 +88,6 @@ namespace VF.Tests {
             virtualPaths = new Dictionary<VFGameObject, string> {
                 [plug] = "Plug",
                 [bakeRoot] = "Plug/BakeRoot",
-                [(GameObject)resolver.gameObject] = "Plug/Resolver",
             };
         }
 
@@ -96,39 +103,26 @@ namespace VF.Tests {
                 clip,
                 targets,
                 bridge => bake.RewriteClipForSps(bridge, rewrite),
-                obj => virtualPaths[obj]
+                obj => virtualPaths[obj],
+                name => "Merged/" + name
             );
         }
 
         private static (string, System.Type, string)[] FloatBindings(VirtualClip clip) =>
             clip.GetFloatCurveBindings().Select(b => (b.path, b.type, b.propertyName)).ToArray();
 
-        [Test]
-        public void PropagatesSpsMaterialPropertiesToResolver() {
+        [TestCase(typeof(SkinnedMeshRenderer), "material._TPS_AnimatedToggle")]
+        [TestCase(typeof(VRCFuryHapticPlug), "spsAnimatedEnabled")]
+        public void ConvertsAnimatedToggleToSpsEnabledAndTheEnabledParameter(System.Type type, string property) {
             var clip = VirtualClip.Create("test");
-            clip.SetFloatCurve(
-                EditorCurveBinding.FloatCurve("Plug", typeof(SkinnedMeshRenderer), "material._SPS_Enabled"),
-                AnimationCurve.Constant(0, 1, 0));
+            clip.SetFloatCurve(EditorCurveBinding.FloatCurve("Plug", type, property), AnimationCurve.Constant(0, 1, 0));
 
             Run(clip);
 
             var bindings = FloatBindings(clip);
             Assert.That(bindings, Does.Contain(("Plug", typeof(SkinnedMeshRenderer), "material._SPS_Enabled")));
-            Assert.That(bindings, Does.Contain(("Plug/Resolver", typeof(MeshRenderer), "material._SPS_Enabled")));
-        }
-
-        [Test]
-        public void ConvertsLegacyTpsToggleToResolverAndBakeRoot() {
-            var clip = VirtualClip.Create("test");
-            clip.SetFloatCurve(
-                EditorCurveBinding.FloatCurve("Plug", typeof(SkinnedMeshRenderer), "material._TPS_AnimatedToggle"),
-                AnimationCurve.Constant(0, 1, 0));
-
-            Run(clip);
-
-            var bindings = FloatBindings(clip);
-            Assert.That(bindings, Does.Contain(("Plug/Resolver", typeof(MeshRenderer), "material._SPS_Enabled")));
-            Assert.That(bindings, Does.Contain(("Plug/BakeRoot", typeof(GameObject), "m_IsActive")));
+            // The parameter is named as the merged controller knows it.
+            Assert.That(bindings, Does.Contain(("", typeof(Animator), "Merged/" + EnabledParameter)));
         }
 
         [Test]

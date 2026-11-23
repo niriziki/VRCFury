@@ -8,11 +8,28 @@ using VRC.SDKBase.Editor;
 namespace VF.Hooks {
     internal static class IsActuallyUploadingHook {
 
+        public static bool IsPublishing() {
+#if VRCSDK_HAS_ACTIVE_BUILD_TYPE
+            var buildType = VRC_SdkBuilder.ActiveBuildType;
+            if (buildType != VRC_SdkBuilder.BuildType.None) return buildType == VRC_SdkBuilder.BuildType.Publish;
+            // On later platforms ActiveBuildType can be unset. The SDK keeps its multi-platform
+            // publish flag in SessionState across reloads. A standalone bundle build also enters Building.
+            return SessionState.GetBool("VRCSdkControlPanel.MultiPlatformBuild", false) && Get();
+#else
+            // These SDKs cannot publish a new avatar and do not distinguish uploads from local builds.
+            return false;
+#endif
+        }
+
         public static bool Get() {
             // ActiveBuildType can stay set while no build is running, so trust play mode over it.
             if (UnityEngine.Application.isPlaying) return false;
 #if VRCSDK_HAS_ACTIVE_BUILD_TYPE
-            return VRC_SdkBuilder.ActiveBuildType != VRC_SdkBuilder.BuildType.None;
+            if (VRC_SdkBuilder.ActiveBuildType != VRC_SdkBuilder.BuildType.None) return true;
+            // Multi-platform builds can leave ActiveBuildType unset, including after platform switches.
+            return VRCSdkControlPanel.window != null
+                && VRCSdkControlPanel.TryGetBuilder<IVRCSdkBuilderApi>(out var builder)
+                && builder.BuildState == SdkBuildState.Building;
 #else
             return LegacyGet();
 #endif

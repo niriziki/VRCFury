@@ -1,0 +1,75 @@
+#ifndef SPS_INC_UTILS
+#define SPS_INC_UTILS
+
+#include "UnityShaderVariables.cginc"
+
+inline float sps_map(float value, float min1, float max1, float min2, float max2) {
+    return min2 + (value - min1) * (max2 - min2) / (max1 - min1);
+}
+
+inline float sps_saturated_map(float value, float min, float max) {
+    return saturate(sps_map(value, min, max, 0, 1));
+}
+
+inline bool sps_is_zero(float3 v) {
+    return !any(v != 0);
+}
+
+inline bool sps_is_zero(float4 v) {
+    return !any(v != 0);
+}
+
+// Guard the squared length used by rsqrt, including vectors whose length underflows to zero.
+inline float3 sps_normalize(float3 a) {
+    float lengthSquared = dot(a, a);
+    return lengthSquared == 0 ? float3(0,0,1) : a * rsqrt(lengthSquared);
+}
+
+inline float3 sps_nearest_normal(float3 forward, float3 approximate) {
+    return sps_normalize(cross(forward, cross(approximate, forward)));
+}
+
+inline float sps_length_sq(float3 v) {
+    return dot(v, v);
+}
+
+inline bool sps_to_bool(float v) {
+    return v > 0.5;
+}
+
+inline uint sps_to_uint(float v) {
+    return (uint)round(v);
+}
+
+inline float3 sps_object_origin_world() {
+    return mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
+}
+
+inline float3 sps_object_direction_world(float3 localDirection) {
+    return mul((float3x3)unity_ObjectToWorld, localDirection);
+}
+
+inline float3 sps_object_forward_world() {
+    return sps_normalize(sps_object_direction_world(float3(0, 0, 1)));
+}
+
+inline float3 sps_object_up_world() {
+    return sps_normalize(sps_object_direction_world(float3(0, 1, 0)));
+}
+
+inline float sps_object_scale_world() {
+    return length(sps_object_direction_world(float3(0, 0, 1)));
+}
+
+inline float3 sps_rotate_around_axis(float3 v, float3 axis, float angle) {
+    float sine = sin(angle);
+    float cosine = cos(angle);
+    return v * cosine + cross(axis, v) * sine + axis * dot(axis, v) * (1 - cosine);
+}
+
+inline float3 sps_toLocal(float3 v) { return mul(unity_WorldToObject, float4(v, 1)).xyz; }
+inline float3 sps_toWorld(float3 v) { return mul(unity_ObjectToWorld, float4(v, 1)).xyz; }
+inline float3 sps_direction_toWorld(float3 v) { return mul((float3x3)unity_ObjectToWorld, v); }
+inline float3 sps_direction_toLocal(float3 v) { return mul((float3x3)unity_WorldToObject, v); }
+
+#endif

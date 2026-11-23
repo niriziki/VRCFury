@@ -83,12 +83,13 @@ namespace VF.Tests {
                 Inject(controllers, "globals", globals);
                 var parameters = new ExpressionParamsService();
                 Inject(parameters, "avatar", avatar);
-                Inject(controllers, "uniqueParams", new System.Lazy<UniqueParamService>(() => uniqueParams));
+                Inject(parameters, "globals", globals);
                 Inject(controllers, "expressionParams", parameters);
+                Inject(controllers, "uniqueParams", new System.Lazy<UniqueParamService>(() => uniqueParams));
                 Inject(uniqueParams, "controllers", controllers);
                 Inject(uniqueParams, "expressionParams", parameters);
-                Inject(uniqueParams, "globals", globals);
-                Inject(uniqueParams, "parameterSourceService", new ParameterSourceService());
+                Inject(uniqueParams, "avatarObject", (VFGameObject)root);
+                Inject(uniqueParams, "pipelineId", new PipelineIdService(root));
                 Inject(faceTracking, "avatar", avatar);
                 Inject(faceTracking, "controllers", controllers);
             }
@@ -168,8 +169,13 @@ namespace VF.Tests {
             public VF.Utils.Controller.VFBehaviour ControlSet(string name) {
                 var layerSource = new LayerSourceService();
                 Inject(layerSource, "globals", globals);
-                var controller = new VFAvatarController(VF.Utils.Controller.VFController.Create(),
-                    VRCAvatarDescriptor.AnimLayerType.FX, () => 0, () => "", uniqueParams.GetUniqueName, layerSource);
+                var controller = new VFAvatarController(
+                    VF.Utils.Controller.VFController.Create(),
+                    VRCAvatarDescriptor.AnimLayerType.FX,
+                    () => 0,
+                    uniqueParams.GetInternalName,
+                    layerSource
+                );
                 var cache = (Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController>)typeof(ControllersService)
                     .VFField("_controllers").GetValue(controllers);
                 cache[VRCAvatarDescriptor.AnimLayerType.FX] = controller;
@@ -309,13 +315,17 @@ namespace VF.Tests {
                     outputFolder = VRCFuryAssetDatabase.GetDirectoryName(AssetDatabase.GetAssetPath(fx));
                     var ft = avatar.faceTrackingBlendshapesSetList.Single(entry => entry.faceTrackingBlendshapeNames[(int)VRCAvatarDescriptor.FaceTrackingKey.JawOpen] != "");
                     var name = ft.faceTrackingBlendshapeNames[(int)VRCAvatarDescriptor.FaceTrackingKey.JawOpen];
-                    Assert.That(name, Is.Not.EqualTo("Smile"));
+                    Assert.That(name, Does.StartWith("VF_FT_"));
+                    var animatorName = "VF_Animated_" + name;
                     foreach (var skin in new[] { body, accessory }) {
                         Assert.That(skin.HasBlendshape(name), Is.True);
+                        Assert.That(skin.HasBlendshape(animatorName), Is.True);
                         Assert.That(skin.HasBlendshape("Unused"), Is.False, "The optimizer must actually have run");
                         var path = AnimationUtility.CalculateTransformPath(skin.transform, root.transform);
-                        Assert.That(fx.animationClips.SelectMany(AnimationUtility.GetCurveBindings)
-                            .Any(binding => binding.path == path && binding.propertyName == "blendShape." + name), Is.True);
+                        var bindings = fx.animationClips.SelectMany(AnimationUtility.GetCurveBindings)
+                            .Where(binding => binding.path == path).Select(binding => binding.propertyName).ToArray();
+                        Assert.That(bindings, Does.Contain("blendShape." + animatorName));
+                        Assert.That(bindings, Does.Not.Contain("blendShape." + name));
                     }
                     var migrated = avatar.faceTrackingBlendshapesSetList.Single(entry => entry.visemeBlendshapeNames[10] != "");
                     Assert.That(migrated.visemeBlendshapeNames[0], Is.Empty);
@@ -480,6 +490,28 @@ namespace VF.Tests {
                 Assert.That(set.visemeBlendshapeNames[10], Is.Not.Empty);
                 Assert.That(skin.HasBlendshape(set.visemeBlendshapeNames[10]), Is.True);
                 Assert.That(set.visemeBlendshapeMultipliers[10], Is.EqualTo(0.65f));
+            }
+        }
+
+        [Test]
+        public void InstantAdvancedVisemesKeepBlendshapeActionsInTheAnimator() {
+            using (var build = new Build()) {
+                var skin = build.Skin("Mouth");
+                var model = NewVisemes();
+                model.instant = true;
+                var action = new BlendShapeAction {
+                    renderer = skin,
+                    allRenderers = false,
+                    blendShape = "Smile",
+                    blendShapeValue = 65
+                };
+                model.state_aa.actions.Add(action);
+                Assert.That(build.MigrateVisemes(model), Is.True, "Instant visemes must retain their animator output");
+                Assert.That(model.state_aa.actions, Is.EqualTo(new[] { action }));
+                build.Run();
+                Assert.That(build.avatar.faceTrackingBlendshapesSetList, Is.Null.Or.Empty);
+                Assert.That(build.avatar.lipSync,
+                    Is.Not.EqualTo(VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShapeFaceTracking));
             }
         }
 
@@ -781,8 +813,10 @@ namespace VF.Tests {
                     .faceTrackingBlendshapeNames[(int)key], Is.Empty);
                 Assert.That(build.avatar.faceTrackingBlendshapesSetList.Single(set => set.setName == "VF1_Face")
                     .faceTrackingBlendshapeNames[(int)key], Is.Not.Empty);
-                Assert.That(build.avatar.faceTrackingParameterBehaviors.Select(b => b.outputParameterName),
-                    Is.EquivalentTo(new[] { "VoiceOnly", "VF1_ImportedInput" }));
+                var outputs = build.avatar.faceTrackingParameterBehaviors.Select(b => b.outputParameterName).ToArray();
+                Assert.That(outputs, Has.Length.EqualTo(2));
+                Assert.That(outputs, Does.Contain("VoiceOnly"));
+                Assert.That(outputs, Does.Contain("VF_yift6rAF_ImportedInput"));
                 Assert.That(source.faceTrackingBlendshapeNames[(int)key], Is.EqualTo("Smile"));
             }
         }
@@ -911,7 +945,7 @@ namespace VF.Tests {
                 var outputs = build.avatar.faceTrackingParameterBehaviors.Select(behavior => behavior.outputParameterName).ToArray();
                 Assert.That(outputs.Contains("StaleViseme"), Is.EqualTo(alreadyEnabled));
                 Assert.That(outputs, Does.Contain("VoiceOnly"));
-                Assert.That(outputs, Does.Contain("VF1_ImportedViseme"));
+                Assert.That(outputs, Does.Contain("VF_yift6rAF_ImportedViseme"));
             }
         }
 
@@ -1539,7 +1573,7 @@ namespace VF.Tests {
                 Assert.That(result.Single(b => b.targetMode == VRCAvatarDescriptor.ParameterBehaviorTargetMode.ApplyBlendSetWeight)
                     .targetBlendSetName, Is.EqualTo("VF1_Face"));
                 Assert.That(result.Single(b => b.targetMode == VRCAvatarDescriptor.ParameterBehaviorTargetMode.ForwardToAnimator)
-                    .outputParameterName, Is.Not.EqualTo("Output").And.EndsWith("Output"));
+                    .outputParameterName, Does.EndWith("_Output"));
                 Assert.That(shape.targetBlendshapeName, Is.EqualTo("Smile"));
                 Assert.That(shape.weightBlendSetName, Is.EqualTo("Face"));
             }
