@@ -51,7 +51,7 @@ namespace VF.Service {
                 }
             }
 
-            NameMenuAssets(VRCAvatarUtils.GetAvatarMenu(avatar));
+            NameMenuAssets(avatarOutput.GetAvatarMenu());
 
             // Save mats and meshes
             Session.SaveAssetAndChildren(avatar);
