@@ -20,12 +20,11 @@ namespace VF.Inspector {
         [VFInit]
         private static void Init() {
             VRCFurySocketGizmo.EnableSceneGizmos = () => {
+                // SPS-NDMF: the scene view's settings are the user's to choose
+                return;
+                #pragma warning disable CS0162
                 var sv = EditorWindowFinder.GetWindows<SceneView>().FirstOrDefault();
-                if (sv == null || sv.sceneLighting) return;
-                Debug.LogWarning(
-                    "SPS: Scene view lighting is off, so legacy (DPS / TPS / SPS1) sockets will not" +
-                    " deform plugs in the scene view. Turn on Lighting in the scene view toolbar if" +
-                    " you need to preview them. SPS2 sockets are unaffected.");
+                if (sv != null) sv.drawGizmos = true;
             };
         }
 
