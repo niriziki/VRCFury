@@ -101,7 +101,7 @@ namespace VfStubTests {
         public void StubSocketAndPlug() {
             NewChild("Socket").AddComponent<VRCFuryHapticSocket>();
             NewPlugObject("Plug").AddComponent<VRCFuryHapticPlug>();
-            AssertEstimateMatchesBuild(5);
+            AssertEstimateMatchesBuild(2);
         }
 
         // Avatar-wide toggles are one parameter whichever package the components come from.
@@ -109,27 +109,26 @@ namespace VfStubTests {
         public void StubAndSpsNdmfSockets() {
             NewChild("StubSocket").AddComponent<VRCFuryHapticSocket>();
             NewChild("SpsNdmfSocket").AddComponent(PackageBinding.SpsNdmfSocketType);
-            AssertEstimateMatchesBuild(4);
+            AssertEstimateMatchesBuild(3);
         }
 
         // The migrator skips a stub component whose SPSNDMF counterpart is already on the same object.
+        // Counting the stub socket as well would add a second toggle.
         [Test]
         public void StubAndSpsNdmfSocketOnOneObject() {
             var obj = NewChild("Socket");
             obj.AddComponent<VRCFuryHapticSocket>();
-            // Without lights on the counterpart, counting the stub socket would also add Legacy.
-            var twin = obj.AddComponent(PackageBinding.SpsNdmfSocketType);
-            twin.GetType().GetField("useLights").SetValue(twin, false);
+            obj.AddComponent(PackageBinding.SpsNdmfSocketType);
             AssertEstimateMatchesBuild(2);
         }
 
+        // The migrator carries the stub's SPS Options into the build along with its components.
         [Test]
-        public void StubPlugSavedBeforeVersion3() {
-            var plug = NewPlugObject("Plug").AddComponent<VRCFuryHapticPlug>();
-            plug.Version = 2;
-#pragma warning disable 0612
-            plug.configureSps = false;
-            AssertEstimateMatchesBuild(0);
+        public void StubSpsOptions() {
+            NewChild("Options").AddComponent<VF.Model.VRCFury>().content =
+                new VF.Model.Feature.SpsOptions { legacyModeAvailable = false };
+            NewChild("Socket").AddComponent<VRCFuryHapticSocket>();
+            AssertEstimateMatchesBuild(1);
         }
     }
 }

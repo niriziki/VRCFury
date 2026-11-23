@@ -10,9 +10,9 @@ Editor-Avatars/Utils/ClosestBoneUtils.cs VFInit 1
 Editor-Avatars/Utils/CollapseUtils.cs VFInit 1
 Editor-Avatars/Utils/RecorderUtils.cs VFInit 1
 Editor-Avatars/VRCFPackageUtils.cs VFInit 1
+Editor-Common/Builder/MeshBaker.cs AssetProcessor 1
 Editor-Common/Component/VRCFuryHideGizmoUnlessSelectedEditor.cs VFInit 1
 Editor-Common/Component/VRCFuryPlayComponentEditor.cs VFInit 1
-Editor-Common/Component/VRCFurySpsGreenScreenFixEditor.cs VFInit 1
 Editor-Common/GuidWrapperExtensions.cs VFInit 1
 Editor-Common/Hooks/UnityFixes/SkipAssetPostprocessorsForVrcfAssetWritesHook.cs VFInit 1
 Editor-Common/Hooks/UnityFixes/SpsSelectionOutlineHook.cs VFInit 1
@@ -34,11 +34,11 @@ Editor-Common/Prefabs/PrefabInstanceMode.cs AssetProcessor 1
 Editor-Common/Prefabs/PrefabMigration.cs MenuItem 4
 Editor-Common/Utils/Controller/VFLayer.cs VFInit 1
 Editor-Common/Utils/DirtyUtils.cs VFInit 1
+Editor-Common/Utils/EditorChanges.cs VFInit 1
 Editor-Common/Utils/EditorWindowFinder.cs VFInit 1
 Editor-Common/Utils/HarmonyUtils.cs VFInit 1
 Editor-Common/Utils/HarmonyUtils.cs Harmony 1
 Editor-Common/Utils/ObjectExtensions.cs VFInit 1
-Editor-Common/Utils/PoiyomiUtils.cs VFInit 1
 Editor-Common/Utils/ReflectionHelper.cs VFInit 1
 Editor-Common/Utils/RendererExtensions.cs VFInit 1
 Editor-Common/Utils/Scheduler.cs VFInit 1

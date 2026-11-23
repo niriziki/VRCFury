@@ -13,6 +13,7 @@ Editor-Avatars/Actions/AnimationClipActionBuilder.cs
 Editor-Avatars/Actions/BlendshapeActionBuilder.cs
 Editor-Avatars/Actions/BlockBlinkingActionBuilder.cs
 Editor-Avatars/Actions/BlockVisemesActionBuilder.cs
+Editor-Avatars/Actions/ChangeSpsChannelsActionBuilder.cs
 Editor-Avatars/Actions/ChangeSpsTagActionBuilder.cs
 Editor-Avatars/Actions/DisableGesturesActionBuilder.cs
 Editor-Avatars/Actions/FlipBookBuilderActionBuilder.cs
@@ -59,6 +60,7 @@ Editor-Avatars/Service/ActionClipService.cs
 Editor-Avatars/Service/AnimatorLayerControlOffsetService.cs
 Editor-Avatars/Service/ArmatureLinkService.cs
 Editor-Avatars/Service/AvatarBindingStateService.cs
+Editor-Avatars/Service/ChangeSpsChannelsService.cs
 Editor-Avatars/Service/ClipBuilderService.cs
 Editor-Avatars/Service/ClipFactoryService.cs
 Editor-Avatars/Service/ControllersService.cs
@@ -74,9 +76,10 @@ Editor-Avatars/Service/HapticContactsService.cs
 Editor-Avatars/Service/LayerSourceService.cs
 Editor-Avatars/Service/MenuService.cs
 Editor-Avatars/Service/ObjectMoveService.cs
+Editor-Avatars/Service/OgbEnabledService.cs
 Editor-Avatars/Service/OverlappingContactsFixService.cs
 Editor-Avatars/Service/ParameterInjectService.cs
-Editor-Avatars/Service/ParameterSourceService.cs
+Editor-Avatars/Service/PipelineIdService.cs
 Editor-Avatars/Service/ExpressionParamsService.cs
 Editor-Avatars/Service/PhysboneResetService.cs
 Editor-Avatars/Service/SmoothingService.cs
@@ -88,12 +91,14 @@ Editor-Avatars/Utils/BlendshapeUtils.cs
 Editor-Avatars/Utils/BlendtreeMath.cs
 Editor-Avatars/Utils/ClosestBoneUtils.cs
 Editor-Avatars/Utils/CollapseUtils.cs
-Editor-Avatars/Utils/ContactReceiverUtils.cs
+Editor-Avatars/Utils/ExpressionParam.cs
+Editor-Avatars/Utils/VFAParamAvatarExtensions.cs
 Editor-Avatars/Utils/VFAvatarController.cs
 Editor-Avatars/Utils/FaceTrackingUtils.cs
 Editor-Avatars/Utils/FallbackBoneUtils.cs
 Editor-Avatars/Utils/MaHierarchyResolver.cs
 Editor-Avatars/Utils/MenuManager.cs
+Editor-Avatars/Utils/MonoBehaviourExtensions.cs
 Editor-Avatars/Utils/ObjectReferenceExtensions.cs
 Editor-Avatars/Utils/RecorderUtils.cs
 Editor-Avatars/Utils/VFControllerWithVrcType.cs

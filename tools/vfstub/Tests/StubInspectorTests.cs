@@ -318,10 +318,10 @@ namespace VfStubTests {
             "VF.Utils.CollapseUtils.Init",
             "VF.Utils.Controller.VFLayer.ClearCreatedStates",
             "VF.Utils.DirtyUtils.MakeMarkDirtyAvailableToRuntime",
+            "VF.Utils.EditorChanges.Init",
             "VF.Utils.EditorWindowFinder.Init",
             "VF.Utils.HarmonyUtils.Init",
             "VF.Utils.ObjectExtensions.Init",
-            "VF.Utils.PoiyomiUtils.Init",
             "VF.Utils.RecorderUtils.Init",
             "VF.Utils.ReflectionHelper.Init",
             "VF.Utils.RendererExtensions.Init",
@@ -330,7 +330,6 @@ namespace VfStubTests {
             "VF.Utils.VrcfObjectFactory.OnLoad",
             "VF.VRCFPackageUtils.SendToComponents",
             "VF.VRCFProgressWindow.Init",
-            "VF.VRCFurySpsGreenScreenFixEditor.Init",
         };
 
         [Test]
