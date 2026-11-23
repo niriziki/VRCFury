@@ -16,6 +16,7 @@ namespace VF.Plugin {
     internal static class SpsServiceFilter {
         private static readonly ImmutableHashSet<Type> AllowedTypes = ImmutableHashSet.Create<Type>(
             // ---- SPS core ----
+            typeof(SpsLegacyInputsService),
             typeof(BakeHapticPlugsService),
             typeof(BakeHapticSocketsService),
             typeof(BakeHapticVersionsService),
