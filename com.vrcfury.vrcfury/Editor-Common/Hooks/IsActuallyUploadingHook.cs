@@ -9,6 +9,7 @@ namespace VF.Hooks {
     internal static class IsActuallyUploadingHook {
 
         public static bool IsPublishing() {
+            if (UnityEngine.Application.isPlaying) return false;
 #if VRCSDK_HAS_ACTIVE_BUILD_TYPE
             var buildType = VRC_SdkBuilder.ActiveBuildType;
             if (buildType != VRC_SdkBuilder.BuildType.None) return buildType == VRC_SdkBuilder.BuildType.Publish;
