@@ -12,7 +12,7 @@
     "name": "niriziki"
   },
   "dependencies": {
-    "com.vrchat.avatars": ">=3.7.6",
+    "com.vrchat.avatars": ">=3.10.6",
     "com.unity.nuget.newtonsoft-json": "2.0.0",
     "nadena.dev.modular-avatar": "^1.15.0",
     "nadena.dev.ndmf": ">=1.11.0 <2.0.0-a"
