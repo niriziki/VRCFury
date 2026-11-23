@@ -5,21 +5,33 @@
 
 # VRCSDK bug workarounds (Harmony patches; SPS-NDMF applies no patches outside its allow-list)
 Editor-Avatars/Hooks/VrcsdkFixes/AbortAfterClearingUnownedAvatarHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/CacheDynamicsParameterLookupHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/DisableColliderUpdateInPlayModeHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixContactManagerStopwatchNull.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixContactsCrashHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixDupAnimatorWindowHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/FixExpressionParameterInspectorHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixLayerMaskUndoHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixNotPlayingWarningHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/FixPendingContactReceiverHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixTestUploadThumbnailErrorHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/RefreshContactReceiverInspectorHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/RemoveDeadEditorsHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/SkipTmpEssentialsPromptHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkSavingEverythingOnDomainReloadHook.cs
 
 # Unity bug workarounds and editor UX interventions
 Editor-Avatars/Hooks/UnityFixes/FixAnimatorPreviewBreakingInPlayModeHook.cs
 Editor-Common/Utils/AnimatorControllerToolHelper.cs
 Editor-Avatars/Hooks/UnityFixes/UnpackWarningHook.cs
+Editor-Common/Hooks/UnityFixes/CacheBlendTreeEditorParameterRangesHook.cs
+Editor-Common/Hooks/UnityFixes/FixBlendTreeParameterSyncHook.cs
+Editor-Common/Hooks/UnityFixes/FixMissingScriptsHook.cs
+Editor-Common/Hooks/UnityFixes/FixNullTransformAccessArrayWarningHook.cs
+Editor-Common/Hooks/UnityFixes/FocusProjectOnAssetPingHook.cs
 Editor-Common/Hooks/UnityFixes/InputFieldOnValidateDuringRefreshHook.cs
+Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
+Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
 
 # Patches into third-party assets (Av3Emulator, Gesture Manager, Thry, Wholesome, Poiyomi/lilToon/UdonSharp)
 Editor-Avatars/Hooks/Av3EmuFixes/Av3EmuSyncTimeFixHook.cs
@@ -28,8 +40,13 @@ Editor-Avatars/Hooks/ThryAutoAnchorHook.cs
 Editor-Avatars/Hooks/WholesomeSpsConfiguratorHook.cs
 Editor-Common/Hooks/DisablePluginsWhenNotUploadingHook.cs
 
-# Non-SPS debug utility (AssetModificationProcessor registers itself by type)
+# Non-SPS debug utilities (AssetModificationProcessor registers itself by type)
 Editor-Common/Menu/SceneDirtyLoggerMenuItem.cs
+Editor-Avatars/Hooks/LogAvatarPreprocessorsHook.cs
 
 # Test of the upstream public API, which only the stub ships
 Tests/Avatars/FullControllerFaceTrackingTest.cs
+
+# Tests of files excluded above
+Tests/Avatars/BlendTreeEditorTest.cs
+Tests/FixMissingScriptsHookTest.cs
