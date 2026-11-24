@@ -42,7 +42,7 @@ SPS Options は、メニューの場所（Path Override）を含めてそのま�
 
 SPSNDMF のメニュー配置用コンポーネントには、VRCFury 側に対応するものがありません。`SPSNDMF → VRCFury` では次のように扱われます。
 
-- [SPS Menus](/spsndmf/sps-menus/) は、SPS Options の Path Override が空のときに、オブジェクトの名前が Path Override に入ります。メニューの中のどこに置いていたかまでは引き継がれないため、変換後に Path Override を確認してください。
+- [SPS Menus](/spsndmf/sps-menus/) は、SPS Options の Path Override が空のときに、オブジェクトの名前が Path Override に入ります。メニューの中のどこに置いていたかまでは引き継がれないため、変換後に Path Override を確認してください。Create Parent Menu をオフにしていた（フォルダを作らずに並べていた）場合は、VRCFury で同じ並べ方ができないため Path Override には入らず、項目は「SPS」フォルダに入ります。
 - [SPS Socket Menu Item / SPS Mode Menu Item](/spsndmf/menu-items/) は変換されず、そのまま残ります。
 
 Global Collider と Haptic Touch Receiver / Sender の3種類は VRCFury → NDMF 方向のみに対応しており、逆方向（NDMF → VRCFury）の変換はできません。既存の VRCFury アバターをこれらのコンポーネントごと移行する場合の全体的な流れは [移行の流れ](/migrator/migration-flow/) を参照してください。
