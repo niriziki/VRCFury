@@ -165,6 +165,9 @@ namespace VF.Plugin.Passes {
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) {
                 if (c.builtControl == null) UnityEngine.Object.DestroyImmediate(c);
             }
+            foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true)) {
+                if (c.builtControl == null) UnityEngine.Object.DestroyImmediate(c);
+            }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
                 UnityEngine.Object.DestroyImmediate(c);
             }

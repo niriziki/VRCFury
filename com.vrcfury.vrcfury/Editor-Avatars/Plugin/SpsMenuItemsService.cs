@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using VF.Component;
 using VF.Feature.Base;
 using VF.Injector;
@@ -31,25 +32,37 @@ namespace VF.Plugin {
             if (root == null) return;
             var blueprintId = pipelineId.Get();
 
-            var placements = new Dictionary<string, VRCFurySpsSocketMenuItem>();
+            var sockets = new Dictionary<string, VRCFurySpsSocketMenuItem>();
             foreach (var item in avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsSocketMenuItem>()) {
                 var socket = item.GetComponent<VRCFuryHapticSocket>();
                 if (socket == null || !socket.addMenuItem) continue;
-                placements[SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner())] = item;
+                sockets[SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner())] = item;
             }
-            if (placements.Count == 0) return;
+            var modes = avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsModeMenuItem>()
+                .GroupBy(item => item.mode == VRCFurySpsModeMenuItem.Mode.Auto
+                    ? SpsMenuParameterNames.ForAuto(blueprintId)
+                    : SpsMenuParameterNames.ForLegacySupport(blueprintId))
+                .ToDictionary(group => group.Key, group => group.ToArray());
+            if (sockets.Count == 0 && modes.Count == 0) return;
 
             var held = VrcfObjectFactory.Create<VRCExpressionsMenu>();
             root.ForEachMenu(ForEachItem: (control, path) => {
-                if (control.type != VRCExpressionsMenu.Control.ControlType.Toggle
-                    || control.parameter?.name == null
-                    || !placements.TryGetValue(control.parameter.name, out var item)
-                    || item.builtControl != null) {
+                if (control.type != VRCExpressionsMenu.Control.ControlType.Toggle || control.parameter?.name == null) {
                     return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Continue;
                 }
-                item.builtControl = control;
-                held.controls.Add(control);
-                return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Delete;
+                if (sockets.TryGetValue(control.parameter.name, out var socketItem) && socketItem.builtControl == null) {
+                    socketItem.builtControl = control;
+                    held.controls.Add(control);
+                    return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Delete;
+                }
+                if (modes.TryGetValue(control.parameter.name, out var modeItems) && modeItems[0].builtControl == null) {
+                    foreach (var modeItem in modeItems) {
+                        modeItem.builtControl = CopyFor(modeItem, control);
+                        held.controls.Add(modeItem.builtControl);
+                    }
+                    return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Delete;
+                }
+                return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Continue;
             });
             if (held.controls.Count == 0) return;
 
@@ -71,6 +84,17 @@ namespace VF.Plugin {
                 : VRCExpressionsMenuExtensions.ForEachMenuItemResult.Continue);
             // Paging may have left the holding submenu alone on a page of its own.
             RemoveEmptySubmenus(root);
+        }
+
+        private static VRCExpressionsMenu.Control CopyFor(VRCFurySpsModeMenuItem item, VRCExpressionsMenu.Control generated) {
+            return new VRCExpressionsMenu.Control {
+                name = string.IsNullOrWhiteSpace(item.label) ? generated.name : item.label,
+                icon = item.icon != null ? item.icon : generated.icon,
+                type = generated.type,
+                parameter = new VRCExpressionsMenu.Control.Parameter { name = generated.parameter.name },
+                value = generated.value,
+                style = generated.style
+            };
         }
 
         private static void RemoveEmptySubmenus(VRCExpressionsMenu root) {

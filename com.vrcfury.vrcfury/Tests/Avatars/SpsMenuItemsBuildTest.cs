@@ -151,5 +151,79 @@ namespace VF.Tests {
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS", "Placed"), Is.Null);
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "Placed"), Is.Null);
         }
+
+        private VRCFurySpsModeMenuItem AddMode(string name, VRCFurySpsModeMenuItem.Mode mode) {
+            var obj = NewChild(name);
+            var item = obj.AddComponent<VRCFurySpsModeMenuItem>();
+            item.mode = mode;
+            obj.AddComponent<ModularAvatarMenuInstaller>();
+            return item;
+        }
+
+        private static string ModeParameter(VRCFurySpsModeMenuItem.Mode mode) {
+            return mode == VRCFurySpsModeMenuItem.Mode.Auto
+                ? SpsMenuParameterNames.ForAuto(null)
+                : SpsMenuParameterNames.ForLegacySupport(null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PlacedModeLeavesTheSpsFolder(bool auto) {
+            var mode = auto ? VRCFurySpsModeMenuItem.Mode.Auto : VRCFurySpsModeMenuItem.Mode.LegacySupport;
+            AddSocket("Other");
+            AddMode("ModeItem", mode);
+            Build();
+            var found = SpsBuildTestUtil.FindToggles(avatar, ModeParameter(mode));
+            Assert.That(found, Has.Count.EqualTo(1));
+            Assert.That(found[0], Has.Length.EqualTo(1), "the toggle is still inside a folder");
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS", "Other"), Is.Not.Null);
+        }
+
+        [Test]
+        public void LabelAndIconOverrideTheGeneratedOnes() {
+            AddSocket("Other");
+            var item = AddMode("ModeItem", VRCFurySpsModeMenuItem.Mode.Auto);
+            item.label = "じどう\n2 行目";
+            item.icon = new Texture2D(8, 8);
+            Build();
+            var control = SpsBuildTestUtil.FindControl(avatar, "じどう\n2 行目");
+            Assert.That(control, Is.Not.Null);
+            Assert.That(control.parameter.name, Is.EqualTo(ModeParameter(VRCFurySpsModeMenuItem.Mode.Auto)));
+            // The fix-up replaces the texture, so compare what it shows rather than the reference.
+            Assert.That(control.icon, Is.Not.Null);
+            Assert.That(control.icon.width, Is.EqualTo(8));
+        }
+
+        [Test]
+        public void EmptyLabelKeepsTheGeneratedOne() {
+            AddSocket("Other");
+            AddMode("ModeItem", VRCFurySpsModeMenuItem.Mode.Auto).label = " ";
+            Build();
+            var found = SpsBuildTestUtil.FindToggles(avatar, ModeParameter(VRCFurySpsModeMenuItem.Mode.Auto));
+            Assert.That(found, Has.Count.EqualTo(1));
+            Assert.That(found[0][0], Does.Contain("Auto"));
+        }
+
+        [Test]
+        public void TheSameModeCanBePlacedTwice() {
+            AddSocket("Other");
+            AddMode("One", VRCFurySpsModeMenuItem.Mode.Auto).label = "First";
+            AddMode("Two", VRCFurySpsModeMenuItem.Mode.Auto);
+            Build();
+            var found = SpsBuildTestUtil.FindToggles(avatar, ModeParameter(VRCFurySpsModeMenuItem.Mode.Auto));
+            Assert.That(found, Has.Count.EqualTo(2));
+            Assert.That(found.Select(path => path[0]), Has.Member("First"));
+            Assert.That(found.Select(path => path[0]), Has.Some.Contains("Auto"));
+        }
+
+        [Test]
+        public void ModeThatIsNotGeneratedShowsNothing() {
+            AddSpsOptions(new SpsOptions { autoModeAvailable = false });
+            AddSocket("Other");
+            AddMode("ModeItem", VRCFurySpsModeMenuItem.Mode.Auto);
+            Build();
+            Assert.That(SpsBuildTestUtil.FindToggles(avatar, ModeParameter(VRCFurySpsModeMenuItem.Mode.Auto)), Is.Empty);
+            Assert.That(avatar.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true), Is.Empty);
+        }
     }
 }
