@@ -262,14 +262,13 @@ namespace VF.Tests {
 
         [Test]
         public void WithSpsMenus() {
-            var menus = NewChild("SPS").AddComponent<VRCFurySpsMenus>();
-            menus.saveSockets = true;
+            NewChild("SPS").AddComponent<VRCFurySpsMenus>();
             AddSocket();
             AddPlug();
             AssertEstimateMatchesBuild(2);
         }
 
-        // SPS Menus replaces the menu settings of SPS Options, not the rest of it.
+        // SPS Menus only says where the menu goes; the settings stay with SPS Options.
         [Test]
         public void WithSpsMenusAndSpsOptions() {
             NewChild("SPS").AddComponent<VRCFurySpsMenus>();

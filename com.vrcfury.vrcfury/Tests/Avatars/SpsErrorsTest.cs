@@ -33,9 +33,10 @@ namespace VF.Tests {
                 SpsErrors.ReportSocketMenuItemWithoutSocket(obj);
                 SpsErrors.ReportAmbiguousSocketMenuItem(obj);
                 SpsErrors.ReportSocketMenuToggleNotFound(obj);
+                SpsErrors.ReportSpsMenusUnused(obj);
             });
 
-            Assert.That(errors.Count, Is.EqualTo(3));
+            Assert.That(errors.Count, Is.EqualTo(4));
             foreach (var error in errors) {
                 Assert.That(error.TheError.ToMessage(), Does.Not.Contain("<spsndmf."));
                 Assert.That(((SimpleError)error.TheError).References.Length, Is.EqualTo(1));

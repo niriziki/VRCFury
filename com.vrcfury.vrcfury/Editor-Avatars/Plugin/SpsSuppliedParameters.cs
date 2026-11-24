@@ -32,7 +32,7 @@ namespace VF.Plugin {
             }
         }
 
-        private static SpsOptions GetOptions(UnityEngine.Component component) {
+        internal static SpsOptions GetOptions(UnityEngine.Component component) {
             var avatar = component.GetComponentInParent<VRCAvatarDescriptor>(true);
             var root = avatar != null ? avatar.transform : component.transform.root;
             return root.GetComponentsInChildren<VF.Model.VRCFury>(true)

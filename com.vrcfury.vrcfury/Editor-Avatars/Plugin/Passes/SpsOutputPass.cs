@@ -80,11 +80,16 @@ namespace VF.Plugin.Passes {
                 }
             }
 
-            // Menu → SPS Menus component if present, else MA Menu Installer.
-            // The upstream pipeline generated everything under a root-level
-            // "SPS" folder (default menuPath); hand its contents to the component.
+            // Menu → SPS Menus component if it is in charge of the placement, else MA Menu Installer.
+            // Without a Path Override the upstream pipeline generates everything under a
+            // root-level "SPS" folder; hand its contents to the component.
             if (output.Menu != null) {
                 var spsMenus = avatarObj.GetComponentInChildren<VRCFurySpsMenus>(true);
+                if (spsMenus != null
+                    && !string.IsNullOrWhiteSpace(SpsSuppliedParameters.GetOptions(spsMenus).menuPath)) {
+                    SpsErrors.ReportSpsMenusUnused(spsMenus.gameObject);
+                    spsMenus = null;
+                }
                 if (spsMenus != null) {
                     var spsControl = output.Menu.controls.FirstOrDefault(c =>
                         c.type == VRCExpressionsMenu.Control.ControlType.SubMenu
@@ -96,10 +101,6 @@ namespace VF.Plugin.Passes {
                     } else if (spsControl == null && output.Menu.controls.Count > 0) {
                         // Unexpected menu shape: pass everything through unchanged.
                         spsMenus.builtMenu = output.Menu;
-                    } else {
-                        // Nothing to show (e.g. all menu toggles disabled):
-                        // remove the component so no empty folder is emitted.
-                        UnityEngine.Object.DestroyImmediate(spsMenus);
                     }
                 } else if (output.Menu.controls.Count > 0) {
                     var installer = outputObj.AddComponent<ModularAvatarMenuInstaller>();
@@ -168,6 +169,9 @@ namespace VF.Plugin.Passes {
                 c.built = true;
             }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true)) {
+                c.built = true;
+            }
+            foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsMenus>(true)) {
                 c.built = true;
             }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {

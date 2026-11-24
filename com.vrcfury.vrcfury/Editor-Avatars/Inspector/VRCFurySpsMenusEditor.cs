@@ -17,12 +17,6 @@ namespace VF.Inspector {
                 MessageType.None)));
             c.Add(VRCFuryEditorUtils.Prop(serializedObject.FindProperty("createParentMenu"),
                 "Create Parent Menu (submenu named after this object)"));
-            c.Add(VRCFuryEditorUtils.Prop(serializedObject.FindProperty("menuIcon"),
-                "Menu Icon (used when Create Parent Menu is on)"));
-            c.Add(VRCFuryEditorUtils.Prop(serializedObject.FindProperty("saveSockets"),
-                "Save Sockets Between Worlds"));
-            c.Add(VRCFuryEditorUtils.Prop(serializedObject.FindProperty("legacyModeEnabledOnAvatarLoad"),
-                "Legacy Mode enabled on avatar load"));
             c.Add(new IMGUIContainer(DrawConnectionUi));
             return c;
         }

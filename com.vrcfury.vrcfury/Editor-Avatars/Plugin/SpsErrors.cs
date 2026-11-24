@@ -16,8 +16,12 @@ namespace VF.Plugin {
         internal const string SocketMenuItemWithoutSocket = "spsndmf.socketMenuItemWithoutSocket";
         internal const string AmbiguousSocketMenuItem = "spsndmf.ambiguousSocketMenuItem";
         internal const string SocketMenuToggleNotFound = "spsndmf.socketMenuToggleNotFound";
+        internal const string SpsMenusUnused = "spsndmf.spsMenusUnused";
 
         private static readonly Dictionary<string, string> English = new Dictionary<string, string> {
+            { SpsMenusUnused, "SPS Menus is not used because SPS Options has a Path Override" },
+            { SpsMenusUnused + ":description", "The SPS menu was placed at the Path Override of SPS Options instead of where this SPS Menus is." },
+            { SpsMenusUnused + ":hint", "Clear the Path Override to place the menu with SPS Menus, or remove SPS Menus." },
             { SocketMenuItemWithoutSocket, "SPS Socket Menu Item has no SPS Socket on its GameObject" },
             { SocketMenuItemWithoutSocket + ":description", "It places the menu toggle of the SPS Socket on the same GameObject, so here it places nothing." },
             { SocketMenuItemWithoutSocket + ":hint", "Move it to the GameObject of the socket, or remove it." },
@@ -36,6 +40,9 @@ namespace VF.Plugin {
         };
 
         private static readonly Dictionary<string, string> Japanese = new Dictionary<string, string> {
+            { SpsMenusUnused, "SPS Options に Path Override があるため、SPS Menus は使われません" },
+            { SpsMenusUnused + ":description", "SPS メニューは、この SPS Menus の位置ではなく SPS Options の Path Override の位置に置かれました。" },
+            { SpsMenusUnused + ":hint", "SPS Menus の位置に置くには Path Override を空にしてください。そうでなければ SPS Menus を削除してください。" },
             { SocketMenuItemWithoutSocket, "SPS Socket Menu Item と同じ GameObject に SPS Socket がありません" },
             { SocketMenuItemWithoutSocket + ":description", "SPS Socket Menu Item は同じ GameObject にある SPS Socket のメニュー項目を配置するものなので、ここでは何も配置されません。" },
             { SocketMenuItemWithoutSocket + ":hint", "SPS Socket のある GameObject に移すか、削除してください。" },
@@ -63,6 +70,10 @@ namespace VF.Plugin {
 
         public static void ReportSyncedAap(string paramName) {
             ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, SyncedAap, paramName);
+        }
+
+        public static void ReportSpsMenusUnused(GameObject spsMenusObj) {
+            ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, SpsMenusUnused, spsMenusObj);
         }
 
         public static void ReportSocketMenuItemWithoutSocket(GameObject obj) {
