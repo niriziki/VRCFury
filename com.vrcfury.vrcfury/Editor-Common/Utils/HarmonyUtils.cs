@@ -170,9 +170,16 @@ namespace VF.Utils {
         private static readonly ISet<Type> allowedPatchClasses = new HashSet<Type> {
             typeof(VF.Hooks.PreventComponentDeletionHook),
         };
+        // Patch classes this assembly cannot reference. SPS3 tells self from others by the player
+        // ID of a contact, which the SDK gets wrong in the editor without this one.
+        private static readonly ISet<string> allowedPatchClassNames = new HashSet<string> {
+            "VF.Hooks.VrcsdkFixes.FixMaterialContactPlayerIdsHook",
+        };
 
         private static void Patch_Simple(MethodBase original, MethodInfo patch, PatchMode patchMode = PatchMode.Prefix) {
-            if (patch.DeclaringType == null || !allowedPatchClasses.Contains(patch.DeclaringType)) return;
+            if (patch.DeclaringType == null
+                || !allowedPatchClasses.Contains(patch.DeclaringType)
+                && !allowedPatchClassNames.Contains(patch.DeclaringType.FullName)) return;
             var harmonyMethod = new HarmonyMethod(patch);
             //Debug.Log($"Patching {original.DeclaringType?.Name}.{original.Name}");
             if (patchMode == PatchMode.Prefix) {
