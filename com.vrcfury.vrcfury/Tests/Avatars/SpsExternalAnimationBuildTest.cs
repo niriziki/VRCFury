@@ -119,8 +119,9 @@ namespace VF.Tests {
             // on artifacts that were produced before it.
             var errors = ErrorReport.CaptureErrors(
                 () => process.Invoke(null, new object[] { avatar, BuildPhase.Transforming }));
-            Assert.That(errors.Where(e => e.TheError.Severity >= ErrorSeverity.Error), Is.Empty,
-                "the build reported an error");
+            Assert.That(
+                errors.Where(e => e.TheError.Severity >= ErrorSeverity.Error).Select(e => e.TheError.ToMessage()),
+                Is.Empty, "the build reported an error");
 
             var fx = avatar.GetComponent<VRCAvatarDescriptor>().baseAnimationLayers
                 .Where(l => l.type == VRCAvatarDescriptor.AnimLayerType.FX)
@@ -162,6 +163,9 @@ namespace VF.Tests {
             Assert.That(swapped, Is.Not.Null);
             Assert.That(swapped, Is.Not.EqualTo(swapMat), "swap target material was not routed through configureMaterial");
             Assert.That(swapped.shader, Is.Not.EqualTo(swapMat.shader), "swapped-in material was not SPS-patched");
+
+            Assert.That(avatar.GetComponentsInChildren<VRCFuryHapticPlug>(true), Is.Empty,
+                "the plug component was left on the avatar");
         }
     }
 }

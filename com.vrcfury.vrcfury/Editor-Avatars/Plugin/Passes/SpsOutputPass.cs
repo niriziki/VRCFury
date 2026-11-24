@@ -156,16 +156,22 @@ namespace VF.Plugin.Passes {
          * These have already been consumed by the build. Avatar Optimizer runs later in the Optimizing
          * phase and assumes unknown components depend on everything they reference, so leaving them
          * behind for the VRChat SDK's final IEditorOnly sweep degrades its optimization.
+         *
+         * Plugs stay until SpsExternalAnimationRewritePass, which still looks them up.
          */
         private static void RemoveConsumedComponents(GameObject avatarObj) {
             if (avatarObj == null) return;
-            foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)) {
-                UnityEngine.Object.DestroyImmediate(c);
-            }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
                 UnityEngine.Object.DestroyImmediate(c);
             }
             foreach (var c in avatarObj.GetComponentsInChildren<VF.Model.VRCFury>(true)) {
+                UnityEngine.Object.DestroyImmediate(c);
+            }
+        }
+
+        internal static void RemoveConsumedPlugs(GameObject avatarObj) {
+            if (avatarObj == null) return;
+            foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)) {
                 UnityEngine.Object.DestroyImmediate(c);
             }
         }

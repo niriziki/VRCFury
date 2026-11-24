@@ -24,6 +24,14 @@ namespace VF.Plugin.Passes {
         public override string DisplayName => "SPS External Animation Rewrite";
 
         protected override void Execute(BuildContext context) {
+            try {
+                Rewrite(context);
+            } finally {
+                SpsOutputPass.RemoveConsumedPlugs(context.AvatarRootObject);
+            }
+        }
+
+        private void Rewrite(BuildContext context) {
             var spsCtx = context.GetState<SpsContext>();
             if (spsCtx?.Injector == null) return;
             var bake = spsCtx.Injector.GetService<BakeHapticPlugsService>();
