@@ -12,8 +12,13 @@ namespace VF.Tests {
          * Runs the NDMF build in place through Transforming, which includes Modular Avatar.
          * NDMF files whatever a pass throws in the error report rather than rethrowing, so the
          * caller has to check what comes back.
+         *
+         * The build emits benign Unity-internal [Assert] logs (DontSave objects touched by asset
+         * persistence). They are ignored from here on; setting this in SetUp would not reach the
+         * test, which runs in a log scope of its own.
          */
         public static IList<ErrorContext> Build(GameObject avatar) {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             var processorType = typeof(BuildContext).Assembly.GetType("nadena.dev.ndmf.AvatarProcessor");
             var process = processorType
                 .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)

@@ -50,6 +50,7 @@ namespace VF.Plugin {
             // ---- SPS menu ----
             typeof(SpsOptionsService),
             typeof(MenuChangesService),
+            typeof(SpsMenuItemsService),
 
             // ---- Controller/menu/params finalization ----
             // Safe: these operate through ControllersService/MenuService/ExpressionParamsService,

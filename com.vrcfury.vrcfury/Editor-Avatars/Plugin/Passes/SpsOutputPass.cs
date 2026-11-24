@@ -101,7 +101,7 @@ namespace VF.Plugin.Passes {
                         // remove the component so no empty folder is emitted.
                         UnityEngine.Object.DestroyImmediate(spsMenus);
                     }
-                } else {
+                } else if (output.Menu.controls.Count > 0) {
                     var installer = outputObj.AddComponent<ModularAvatarMenuInstaller>();
                     installer.menuToAppend = output.Menu;
                 }
@@ -161,6 +161,10 @@ namespace VF.Plugin.Passes {
          */
         private static void RemoveConsumedComponents(GameObject avatarObj) {
             if (avatarObj == null) return;
+            // Without a toggle from the build these would show their edit-time preview instead.
+            foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) {
+                if (c.builtControl == null) UnityEngine.Object.DestroyImmediate(c);
+            }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
                 UnityEngine.Object.DestroyImmediate(c);
             }

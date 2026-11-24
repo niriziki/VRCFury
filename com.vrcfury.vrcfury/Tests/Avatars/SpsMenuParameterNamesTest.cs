@@ -18,12 +18,10 @@ namespace VF.Tests {
         [SetUp]
         public void SetUp() {
             avatar = MaHierarchyResolverTest.BuildMinimalHumanoidAvatar();
-            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
         }
 
         [TearDown]
         public void TearDown() {
-            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
             if (avatar != null) Object.DestroyImmediate(avatar);
         }
 
