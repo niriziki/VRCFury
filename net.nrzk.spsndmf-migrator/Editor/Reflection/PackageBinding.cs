@@ -39,6 +39,8 @@ namespace Nrzk.SpsMigrator.Reflection {
         public static Type SpsNdmfVrcFuryType => FindType("SpsNdmf.Model.VRCFury");
         public static Type SpsNdmfSpsOptionsType => FindType("SpsNdmf.Model.Feature.SpsOptions");
         public static Type SpsNdmfSpsMenusType => FindType("SpsNdmf.Component.VRCFurySpsMenus");
+        public static Type SpsNdmfSocketMenuItemType => FindType("SpsNdmf.Component.VRCFurySpsSocketMenuItem");
+        public static Type SpsNdmfModeMenuItemType => FindType("SpsNdmf.Component.VRCFurySpsModeMenuItem");
         public static Type MaMenuInstallerType => FindType("nadena.dev.modular_avatar.core.ModularAvatarMenuInstaller");
         public static Type MaMenuSourceType => FindType("nadena.dev.modular_avatar.core.menu.MenuSource");
 
@@ -54,7 +56,6 @@ namespace Nrzk.SpsMigrator.Reflection {
             SpsNdmfVrcFuryType != null && SpsNdmfSpsOptionsType != null;
 
         public static bool SpsMenusConvertible =>
-            VrcfVrcFuryType != null && VrcfSpsOptionsType != null &&
-            SpsNdmfSpsMenusType != null && MaMenuInstallerType != null;
+            VrcfVrcFuryType != null && VrcfSpsOptionsType != null && SpsNdmfSpsMenusType != null;
     }
 }

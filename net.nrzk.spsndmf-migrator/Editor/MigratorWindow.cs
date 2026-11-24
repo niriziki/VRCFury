@@ -189,19 +189,46 @@ namespace Nrzk.SpsMigrator {
         }
 
         private ConversionPlan BuildPlan(GameObject target) {
+            return BuildPlan(target, _direction == Direction.VrcfToSpsNdmf,
+                _convertGlobalCollider, _convertTouchReceiver, _convertTouchSender);
+        }
+
+        internal static ConversionPlan BuildPlan(
+            GameObject target, bool vrcfToSpsNdmf, bool globalCollider, bool touchReceiver, bool touchSender) {
             var plan = new ConversionPlan();
-            PlugSocketConverter.Plan(target, _direction == Direction.VrcfToSpsNdmf, plan);
-            if (PackageBinding.SpsMenusConvertible)
-                SpsMenusConverter.Plan(target, _direction == Direction.VrcfToSpsNdmf, plan);
-            if (_direction == Direction.VrcfToSpsNdmf) {
-                if (_convertGlobalCollider && PackageBinding.GlobalColliderConvertible)
+            PlugSocketConverter.Plan(target, vrcfToSpsNdmf, plan);
+            if (PackageBinding.SpsOptionsConvertible)
+                SpsOptionsConverter.Plan(target, vrcfToSpsNdmf, plan);
+            if (vrcfToSpsNdmf) {
+                if (globalCollider && PackageBinding.GlobalColliderConvertible)
                     GlobalColliderConverter.Plan(target, plan);
-                if (_convertTouchReceiver && PackageBinding.TouchReceiverConvertible)
+                if (touchReceiver && PackageBinding.TouchReceiverConvertible)
                     TouchConverter.PlanReceiver(target, plan);
-                if (_convertTouchSender && PackageBinding.TouchSenderConvertible)
+                if (touchSender && PackageBinding.TouchSenderConvertible)
                     TouchConverter.PlanSender(target, plan);
+            } else {
+                SpsMenusConverter.Plan(target, plan);
             }
             return plan;
+        }
+
+        internal static void Execute(
+            GameObject target, bool vrcfToSpsNdmf, bool globalCollider, bool touchReceiver, bool touchSender,
+            ConversionPlan plan, IConversionOps ops) {
+            PlugSocketConverter.Execute(target, vrcfToSpsNdmf, plan, ops);
+            if (PackageBinding.SpsOptionsConvertible)
+                SpsOptionsConverter.Execute(target, vrcfToSpsNdmf, plan, ops);
+            if (vrcfToSpsNdmf) {
+                if (globalCollider && PackageBinding.GlobalColliderConvertible)
+                    GlobalColliderConverter.Execute(target, plan, ops);
+                if (touchReceiver && PackageBinding.TouchReceiverConvertible)
+                    TouchConverter.ExecuteReceiver(target, plan, ops);
+                if (touchSender && PackageBinding.TouchSenderConvertible)
+                    TouchConverter.ExecuteSender(target, plan, ops);
+            } else {
+                // After SPS Options, whose Path Override it may fill in.
+                SpsMenusConverter.Execute(target, plan, ops);
+            }
         }
 
         private void ExecuteConversion(GameObject target) {
@@ -212,17 +239,8 @@ namespace Nrzk.SpsMigrator {
 
             var ops = new UndoConversionOps();
             try {
-                PlugSocketConverter.Execute(target, _direction == Direction.VrcfToSpsNdmf, plan, ops);
-                if (PackageBinding.SpsMenusConvertible)
-                    SpsMenusConverter.Execute(target, _direction == Direction.VrcfToSpsNdmf, plan, ops);
-                if (_direction == Direction.VrcfToSpsNdmf) {
-                    if (_convertGlobalCollider && PackageBinding.GlobalColliderConvertible)
-                        GlobalColliderConverter.Execute(target, plan, ops);
-                    if (_convertTouchReceiver && PackageBinding.TouchReceiverConvertible)
-                        TouchConverter.ExecuteReceiver(target, plan, ops);
-                    if (_convertTouchSender && PackageBinding.TouchSenderConvertible)
-                        TouchConverter.ExecuteSender(target, plan, ops);
-                }
+                Execute(target, _direction == Direction.VrcfToSpsNdmf,
+                    _convertGlobalCollider, _convertTouchReceiver, _convertTouchSender, plan, ops);
             } finally {
                 Undo.CollapseUndoOperations(group);
             }

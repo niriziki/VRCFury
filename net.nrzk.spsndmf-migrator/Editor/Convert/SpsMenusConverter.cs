@@ -8,50 +8,27 @@ using Nrzk.SpsMigrator.Reflection;
 
 namespace Nrzk.SpsMigrator.Convert {
     /// <summary>
-    /// VRCFury(SpsOptions feature) ⇄ SPSNDMF SPS Menus component.
-    /// Used by the manual migrator window. Stub build-time migration keeps
-    /// using SpsOptionsConverter (menuPath is preserved verbatim there).
+    /// SPSNDMF's menu placement components have no VRCFury counterpart. On the way to VRCFury,
+    /// SPS Menus survives only as the Path Override of SPS Options, and the components that place
+    /// single items are left where they are. Used by the manual migrator window, after
+    /// SpsOptionsConverter has carried SPS Options over.
     /// </summary>
     internal static class SpsMenusConverter {
         private const BindingFlags FieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-        public static void Plan(GameObject root, bool vrcfToSpsNdmf, ConversionPlan plan) {
-            if (!PackageBinding.SpsMenusConvertible) return;
-            if (vrcfToSpsNdmf) {
-                var first = true;
-                foreach (var src in FindSpsOptionsContainers(root)) {
-                    var entry = new ConversionEntry {
-                        Target = src.gameObject,
-                        SourceTypeName = PackageBinding.VrcfSpsOptionsType.FullName,
-                        TargetDescription = PackageBinding.SpsNdmfSpsMenusType.FullName,
-                    };
-                    if (!first) {
-                        entry.Outcome = ConversionOutcome.Skipped;
-                        entry.Reason = "only the first SPS Options is converted";
-                    } else if (root.GetComponentInChildren(PackageBinding.SpsNdmfSpsMenusType, true) != null) {
-                        entry.Outcome = ConversionOutcome.Skipped;
-                        entry.Reason = "SPS Menus already exists on this avatar";
-                    } else {
-                        entry.Outcome = ConversionOutcome.Converted;
-                    }
-                    first = false;
-                    plan.Entries.Add(entry);
-                }
-            } else {
+        public static void Plan(GameObject root, ConversionPlan plan) {
+            if (PackageBinding.SpsMenusConvertible) {
                 var first = true;
                 foreach (var src in root.GetComponentsInChildren(PackageBinding.SpsNdmfSpsMenusType, true)) {
                     var entry = new ConversionEntry {
                         Target = src.gameObject,
                         SourceTypeName = PackageBinding.SpsNdmfSpsMenusType.FullName,
-                        TargetDescription = PackageBinding.VrcfSpsOptionsType.FullName,
+                        TargetDescription = PackageBinding.VrcfSpsOptionsType.FullName + ".menuPath",
                     };
                     if (!first) {
                         entry.Outcome = ConversionOutcome.Skipped;
                         entry.Reason = "only the first SPS Menus is converted";
-                    } else if (FindSpsOptionsContainers(root).Count > 0) {
-                        entry.Outcome = ConversionOutcome.Skipped;
-                        entry.Reason = "SPS Options already exists on this avatar";
                     } else {
                         entry.Outcome = ConversionOutcome.Converted;
                     }
@@ -59,88 +36,56 @@ namespace Nrzk.SpsMigrator.Convert {
                     plan.Entries.Add(entry);
                 }
             }
+            foreach (var type in new[] { PackageBinding.SpsNdmfSocketMenuItemType, PackageBinding.SpsNdmfModeMenuItemType }) {
+                if (type == null) continue;
+                foreach (var src in root.GetComponentsInChildren(type, true)) {
+                    plan.Entries.Add(new ConversionEntry {
+                        Target = src.gameObject,
+                        SourceTypeName = type.FullName,
+                        TargetDescription = "(nothing)",
+                        Outcome = ConversionOutcome.Skipped,
+                        Reason = "no VRCFury counterpart; left as is",
+                    });
+                }
+            }
         }
 
-        public static void Execute(GameObject root, bool vrcfToSpsNdmf, ConversionPlan plan, IConversionOps ops) {
+        public static void Execute(GameObject root, ConversionPlan plan, IConversionOps ops) {
             if (!PackageBinding.SpsMenusConvertible) return;
-            if (vrcfToSpsNdmf) {
-                foreach (var src in FindSpsOptionsContainers(root)) {
-                    var entry = FindEntry(plan, src.gameObject, PackageBinding.VrcfSpsOptionsType.FullName);
-                    if (entry != null && entry.Outcome != ConversionOutcome.Skipped) {
-                        ExecuteToSpsMenus(root, src, entry, ops);
-                    }
-                    // Same-GameObject containers all match the first plan entry (FindEntry
-                    // cannot distinguish them by GameObject+type alone), so only the first
-                    // container may ever be processed here; Plan already marked the rest Skipped.
-                    break;
-                }
-            } else {
-                foreach (var src in root.GetComponentsInChildren(PackageBinding.SpsNdmfSpsMenusType, true)) {
-                    var entry = FindEntry(plan, src.gameObject, PackageBinding.SpsNdmfSpsMenusType.FullName);
-                    if (entry != null && entry.Outcome != ConversionOutcome.Skipped) {
-                        ExecuteToSpsOptions(root, (Component)src, entry, ops);
-                    }
-                    // Same as above: only the first SPS Menus component is ever processed.
-                    break;
-                }
-            }
+            // Plan marked every SPS Menus after the first as skipped.
+            var src = root.GetComponentsInChildren(PackageBinding.SpsNdmfSpsMenusType, true).FirstOrDefault();
+            if (src == null) return;
+            var entry = plan.Entries.Find(e =>
+                e.Target == src.gameObject && e.SourceTypeName == PackageBinding.SpsNdmfSpsMenusType.FullName);
+            if (entry == null || entry.Outcome == ConversionOutcome.Skipped) return;
+            ExecuteToPathOverride(root, src, entry, ops);
         }
 
-        private static void ExecuteToSpsMenus(GameObject root, Component srcContainer, ConversionEntry entry, IConversionOps ops) {
-            var srcOpts = GetField(srcContainer, "content");
-            var menuPath = GetField(srcOpts, "menuPath") as string ?? "";
-            var segments = menuPath.Split('/').Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-            var name = segments.Length > 0 ? segments[segments.Length - 1] : "SPS";
-
-            var go = new GameObject(name);
-            go.transform.SetParent(root.transform, false);
-            ops.RegisterCreated(go);
-
-            var spsMenus = ops.AddComponent(go, PackageBinding.SpsNdmfSpsMenusType);
-            SetField(spsMenus, "createParentMenu", true);
-            var menuIconWrapper = GetField(srcOpts, "menuIcon");
-            var iconObj = menuIconWrapper != null ? GetField(menuIconWrapper, "objRef") as Texture2D : null;
-            SetField(spsMenus, "menuIcon", iconObj);
-            CopyBool(srcOpts, spsMenus, "saveSockets", entry);
-            CopyBool(srcOpts, spsMenus, "legacyModeEnabledOnAvatarLoad", entry);
-
-            ops.AddComponent(go, PackageBinding.MaMenuInstallerType);
-
-            if (segments.Length > 1) {
-                entry.Warnings.Add(new CopyWarning(
-                    go.name + ".menuPath",
-                    $"parent path '{string.Join("/", segments.Take(segments.Length - 1))}' cannot be converted;" +
-                    " place the SPS Menus object under the desired MA Menu Item instead" +
-                    " (and remove the MA Menu Installer)"));
-            }
-
-            ops.Destroy(srcContainer);
-        }
-
-        private static void ExecuteToSpsOptions(GameObject root, Component srcMenus, ConversionEntry entry, IConversionOps ops) {
-            var container = ops.AddComponent(root, PackageBinding.VrcfVrcFuryType);
-            var opts = Activator.CreateInstance(PackageBinding.VrcfSpsOptionsType);
-
-            var createParent = GetField(srcMenus, "createParentMenu") is bool b && b;
-            SetField(opts, "menuPath", createParent ? srcMenus.gameObject.name : "");
-            var iconTex = GetField(srcMenus, "menuIcon") as Texture2D;
-            if (iconTex != null) {
-                var menuIconField = PackageBinding.VrcfSpsOptionsType.GetField("menuIcon", FieldFlags);
-                var opImplicit = menuIconField?.FieldType.GetMethod(
-                    "op_Implicit", BindingFlags.Public | BindingFlags.Static, null,
-                    new[] { typeof(Texture2D) }, null);
-                if (menuIconField != null && opImplicit != null) {
-                    menuIconField.SetValue(opts, opImplicit.Invoke(null, new object[] { iconTex }));
-                } else {
-                    entry.Warnings.Add(new CopyWarning("menuIcon", "could not convert icon to GuidTexture2d"));
-                }
-            }
-            CopyBool(srcMenus, opts, "saveSockets", entry);
-            CopyBool(srcMenus, opts, "legacyModeEnabledOnAvatarLoad", entry);
-            SetField(container, "content", opts);
-
+        private static void ExecuteToPathOverride(GameObject root, Component srcMenus, ConversionEntry entry, IConversionOps ops) {
             var go = srcMenus.gameObject;
-            if (go.transform.parent != null && PackageBinding.MaMenuSourceType != null
+            var createParent = GetField(srcMenus, "createParentMenu") is bool b && b;
+            var container = FindSpsOptionsContainers(root).FirstOrDefault();
+            var options = container != null ? GetField(container, "content") : null;
+            // With a Path Override, SPSNDMF was not using this SPS Menus either.
+            var inUse = string.IsNullOrWhiteSpace(GetField(options, "menuPath") as string);
+
+            if (inUse && createParent) {
+                if (container == null) {
+                    container = ops.AddComponent(root, PackageBinding.VrcfVrcFuryType);
+                    options = Activator.CreateInstance(PackageBinding.VrcfSpsOptionsType);
+                    SetField(container, "content", options);
+                } else {
+                    ops.RecordChange(container);
+                }
+                SetField(options, "menuPath", go.name);
+            }
+            if (inUse && !createParent) {
+                entry.Warnings.Add(new CopyWarning(
+                    go.name,
+                    "the items were placed without a folder, which VRCFury cannot do;" +
+                    " they will be in the SPS folder"));
+            }
+            if (inUse && go.transform.parent != null && PackageBinding.MaMenuSourceType != null
                 && go.transform.parent.GetComponent(PackageBinding.MaMenuSourceType) != null) {
                 entry.Warnings.Add(new CopyWarning(
                     go.name,
@@ -179,19 +124,6 @@ namespace Nrzk.SpsMigrator.Convert {
                 }
             }
             return result;
-        }
-
-        private static ConversionEntry FindEntry(ConversionPlan plan, GameObject go, string sourceTypeName) {
-            return plan.Entries.Find(e => e.Target == go && e.SourceTypeName == sourceTypeName);
-        }
-
-        private static void CopyBool(object src, object dst, string fieldName, ConversionEntry entry) {
-            var srcField = src.GetType().GetField(fieldName, FieldFlags);
-            if (srcField == null) {
-                entry.Warnings.Add(new CopyWarning(fieldName, "source has no such field; using default"));
-                return;
-            }
-            SetField(dst, fieldName, srcField.GetValue(src));
         }
 
         private static object GetField(object obj, string name) {
