@@ -109,3 +109,4 @@ Editor-Avatars/Utils/VFLazyCache.cs
 Editor-Avatars/Utils/VFStateAvatarExtensions.cs
 Editor-Avatars/Utils/VRCAvatarDescriptorExtensions.cs
 Editor-Avatars/Utils/VRCExpressionParameterExtensions.cs
+Editor-Avatars/Utils/VRCRaycastExtensions.cs
