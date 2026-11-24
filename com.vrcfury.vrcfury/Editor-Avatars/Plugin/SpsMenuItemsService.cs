@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using VF.Component;
 using VF.Feature.Base;
@@ -32,11 +33,27 @@ namespace VF.Plugin {
             if (root == null) return;
             var blueprintId = pipelineId.Get();
 
+            // Sockets at the same path get the same name here; the build tells them apart with a
+            // suffix that depends on the order it visits them in.
+            var ambiguous = avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>()
+                .GroupBy(socket => SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, socket.owner()))
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToImmutableHashSet();
             var sockets = new Dictionary<string, VRCFurySpsSocketMenuItem>();
             foreach (var item in avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsSocketMenuItem>()) {
                 var socket = item.GetComponent<VRCFuryHapticSocket>();
-                if (socket == null || !socket.addMenuItem) continue;
-                sockets[SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner())] = item;
+                if (socket == null) {
+                    SpsErrors.ReportSocketMenuItemWithoutSocket(item.gameObject);
+                    continue;
+                }
+                if (!socket.addMenuItem) continue;
+                var name = SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner());
+                if (ambiguous.Contains(name)) {
+                    SpsErrors.ReportAmbiguousSocketMenuItem(item.gameObject);
+                    continue;
+                }
+                sockets[name] = item;
             }
             var modes = avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsModeMenuItem>()
                 .GroupBy(item => item.mode == VRCFurySpsModeMenuItem.Mode.Auto
@@ -64,6 +81,9 @@ namespace VF.Plugin {
                 }
                 return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Continue;
             });
+            foreach (var item in sockets.Values.Where(item => item.builtControl == null)) {
+                SpsErrors.ReportSocketMenuToggleNotFound(item.gameObject);
+            }
             if (held.controls.Count == 0) return;
 
             RemoveEmptySubmenus(root);

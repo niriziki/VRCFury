@@ -56,6 +56,14 @@ namespace VF.Tests {
                 Is.Empty, "the build reported an error");
         }
 
+        // Everything reported at or above a warning, by key so the editor's language does not matter.
+        private string[] BuildAndGetReports() {
+            return SpsBuildTestUtil.Build(avatar)
+                .Where(e => e.TheError.Severity >= ErrorSeverity.NonFatal)
+                .Select(e => (e.TheError as SimpleError)?.TitleKey ?? e.TheError.ToMessage())
+                .ToArray();
+        }
+
         private VRCExpressionsMenu RootMenu => avatar.GetComponent<VRCAvatarDescriptor>().expressionsMenu;
 
         [TestCase(true)]
@@ -136,7 +144,7 @@ namespace VF.Tests {
             var socket = AddSocket("Placed");
             socket.addMenuItem = false;
             PlaceAtRoot(socket.gameObject);
-            Build();
+            Assert.That(BuildAndGetReports(), Is.Empty);
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "Placed"), Is.Null);
             Assert.That(avatar.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true), Is.Empty);
         }
@@ -150,6 +158,28 @@ namespace VF.Tests {
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS", "Other"), Is.Not.Null);
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS", "Placed"), Is.Null);
             Assert.That(SpsBuildTestUtil.FindControl(avatar, "Placed"), Is.Null);
+        }
+
+        // Two sockets on same-named siblings share a path, so their toggles cannot be told apart.
+        [Test]
+        public void SameNamedSiblingSocketsAreReportedAndStayInTheFolder() {
+            AddSpsOptions(new SpsOptions { autoModeAvailable = false, legacyModeAvailable = false });
+            var placed = AddSocket("Twin");
+            AddSocket("Twin");
+            PlaceAtRoot(placed.gameObject);
+            Assert.That(BuildAndGetReports(), Is.EqualTo(new[] { SpsErrors.AmbiguousSocketMenuItem }));
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS").subMenu.controls, Has.Count.EqualTo(2));
+            Assert.That(RootMenu.controls.Select(c => c.name), Is.EqualTo(new[] { "SPS" }));
+        }
+
+        [Test]
+        public void PlacementWithoutSocketIsReportedAsAWarning() {
+            AddSocket("Other");
+            var stray = NewChild("Stray");
+            stray.AddComponent<VRCFurySpsSocketMenuItem>();
+            stray.AddComponent<ModularAvatarMenuInstaller>();
+            Assert.That(BuildAndGetReports(), Is.EqualTo(new[] { SpsErrors.SocketMenuItemWithoutSocket }));
+            Assert.That(RootMenu.controls.Select(c => c.name), Is.EqualTo(new[] { "SPS" }));
         }
 
         private VRCFurySpsModeMenuItem AddMode(string name, VRCFurySpsModeMenuItem.Mode mode) {
@@ -221,7 +251,7 @@ namespace VF.Tests {
             AddSpsOptions(new SpsOptions { autoModeAvailable = false });
             AddSocket("Other");
             AddMode("ModeItem", VRCFurySpsModeMenuItem.Mode.Auto);
-            Build();
+            Assert.That(BuildAndGetReports(), Is.Empty);
             Assert.That(SpsBuildTestUtil.FindToggles(avatar, ModeParameter(VRCFurySpsModeMenuItem.Mode.Auto)), Is.Empty);
             Assert.That(avatar.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true), Is.Empty);
         }

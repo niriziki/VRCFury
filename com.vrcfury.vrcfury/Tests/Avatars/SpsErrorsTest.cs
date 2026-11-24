@@ -25,6 +25,23 @@ namespace VF.Tests {
             return obj;
         }
 
+        // An unresolved localization key renders as "<spsndmf.someKey>".
+        [Test]
+        public void MenuItemReportsResolveTheirTexts() {
+            var obj = NewChild("socket");
+            var errors = ErrorReport.CaptureErrors(() => {
+                SpsErrors.ReportSocketMenuItemWithoutSocket(obj);
+                SpsErrors.ReportAmbiguousSocketMenuItem(obj);
+                SpsErrors.ReportSocketMenuToggleNotFound(obj);
+            });
+
+            Assert.That(errors.Count, Is.EqualTo(3));
+            foreach (var error in errors) {
+                Assert.That(error.TheError.ToMessage(), Does.Not.Contain("<spsndmf."));
+                Assert.That(((SimpleError)error.TheError).References.Length, Is.EqualTo(1));
+            }
+        }
+
         [Test]
         public void OneOfEachPasses() {
             NewChild("plug").AddComponent<VRCFuryHapticPlug>();

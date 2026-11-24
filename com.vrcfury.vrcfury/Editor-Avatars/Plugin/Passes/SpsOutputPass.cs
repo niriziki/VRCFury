@@ -161,12 +161,14 @@ namespace VF.Plugin.Passes {
          */
         private static void RemoveConsumedComponents(GameObject avatarObj) {
             if (avatarObj == null) return;
-            // Without a toggle from the build these would show their edit-time preview instead.
+            // These stay for Modular Avatar to read, including the ones with nothing to place:
+            // removing one would leave its Menu Installer with nothing to install, which MA
+            // warns about.
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) {
-                if (c.builtControl == null) UnityEngine.Object.DestroyImmediate(c);
+                c.built = true;
             }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true)) {
-                if (c.builtControl == null) UnityEngine.Object.DestroyImmediate(c);
+                c.built = true;
             }
             foreach (var c in avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
                 UnityEngine.Object.DestroyImmediate(c);

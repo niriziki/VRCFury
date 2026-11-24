@@ -15,11 +15,13 @@ namespace VF.Component {
         [Multiline] public string label = "";
         public Texture2D icon;
 
+        // Once the build has run, only what it handed over is shown, even if that is nothing.
+        [NonSerialized] public bool built;
         [NonSerialized] public VRCExpressionsMenu.Control builtControl;
         public static Func<VRCFurySpsModeMenuItem, VRCExpressionsMenu.Control> getPreview;
 
         public override void Visit(NodeContext context) {
-            var control = builtControl ?? getPreview?.Invoke(this);
+            var control = built ? builtControl : getPreview?.Invoke(this);
             if (control != null) context.PushControl(control);
         }
     }
