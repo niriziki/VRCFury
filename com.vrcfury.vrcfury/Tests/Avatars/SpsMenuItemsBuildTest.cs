@@ -182,6 +182,15 @@ namespace VF.Tests {
             Assert.That(RootMenu.controls.Select(c => c.name), Is.EqualTo(new[] { "SPS" }));
         }
 
+        // The check does not depend on the avatar having anything for SPS to build.
+        [Test]
+        public void PlacementWithoutSocketIsReportedOnAnAvatarWithoutSps() {
+            var stray = NewChild("Stray");
+            stray.AddComponent<VRCFurySpsSocketMenuItem>();
+            stray.AddComponent<ModularAvatarMenuInstaller>();
+            Assert.That(BuildAndGetReports(), Is.EqualTo(new[] { SpsErrors.SocketMenuItemWithoutSocket }));
+        }
+
         private VRCFurySpsModeMenuItem AddMode(string name, VRCFurySpsModeMenuItem.Mode mode) {
             var obj = NewChild(name);
             var item = obj.AddComponent<VRCFurySpsModeMenuItem>();

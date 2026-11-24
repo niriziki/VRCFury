@@ -43,11 +43,7 @@ namespace VF.Plugin {
             var sockets = new Dictionary<string, VRCFurySpsSocketMenuItem>();
             foreach (var item in avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsSocketMenuItem>()) {
                 var socket = item.GetComponent<VRCFuryHapticSocket>();
-                if (socket == null) {
-                    SpsErrors.ReportSocketMenuItemWithoutSocket(item.gameObject);
-                    continue;
-                }
-                if (!socket.addMenuItem) continue;
+                if (socket == null || !socket.addMenuItem) continue;
                 var name = SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner());
                 if (ambiguous.Contains(name)) {
                     SpsErrors.ReportAmbiguousSocketMenuItem(item.gameObject);

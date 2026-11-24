@@ -24,6 +24,11 @@ namespace VF.Plugin.Passes {
             if (avatar == null) return;
 
             if (!SpsErrors.CheckDuplicateComponents(avatarObj)) return;
+            foreach (var item in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) {
+                if (item.GetComponent<VRCFuryHapticSocket>() == null) {
+                    SpsErrors.ReportSocketMenuItemWithoutSocket(item.gameObject);
+                }
+            }
 
             // Check if any SPS components exist
             var hasSps = avatarObj.GetComponentInChildren<VRCFuryHapticPlug>(true) != null
