@@ -4,13 +4,15 @@ sidebar:
   order: 6
 ---
 
-SPS Menus は、SPS のメニュー（Socket の切り替えや設定など）をアバターのメニューのどこに入れるかを指定するための、オプションのコンポーネントです。付けなくても SPS は動作します（メニュー直下に「SPS」フォルダが追加されます）。
+SPS Menus は、SPS のメニュー（Socket の切り替えなど）をアバターのメニューのどこに入れるかを指定するための、オプションのコンポーネントです。付けなくても SPS は動作します（メニューの一番上の階層に「SPS」フォルダが追加されます）。
 
 Modular Avatar の MA Menu Item と同じ感覚で使えます。**メニュー内の位置はこのオブジェクトを置いた場所**、**サブメニューの名前はこのオブジェクトの名前**で決まります。
 
+SPS Menus が決めるのは置き場所だけです。メニューの設定やフォルダのアイコンは [SPS Options](/spsndmf/sps-options/) で指定します。
+
 ## 追加方法
 
-Hierarchy でアバター（またはアバター内の適当なオブジェクト）を右クリックし、**SPSNDMF > Create SPS Menus** を選びます。アバター直下に「SPS」オブジェクト（SPS Menus + MA Menu Installer 付き）が作られ、そのままビルドするとメニュー直下に「SPS」フォルダが入ります。SPS Menus はアバターに1つだけ持てます。
+Hierarchy でアバター（またはアバター内の適当なオブジェクト）を右クリックし、**SPSNDMF > Create SPS Menus** を選びます。アバター直下に「SPS」オブジェクト（SPS Menus + MA Menu Installer 付き）が作られ、そのままビルドするとメニューの一番上の階層に「SPS」フォルダが入ります。SPS Menus はアバターに 1 つだけ持てます。
 
 ## 既存のメニューの中に入れる
 
@@ -27,18 +29,24 @@ Hierarchy でアバター（またはアバター内の適当なオブジェク�
 
 ON（既定）のときは、このオブジェクトの名前のサブメニュー（フォルダ）を作ってその中に SPS メニューを入れます。OFF にすると、フォルダを作らず SPS メニューの中身をこの位置に直接並べます（MA Menu Group のような動作）。
 
-### Menu Icon
+## SPS Options の Path Override との関係
 
-サブメニューのアイコンです（Create Parent Menu が ON のときに使われます）。未設定の場合は標準の SPS アイコンになります。
+[SPS Options](/spsndmf/sps-options/) の Path Override に場所が入っている場合は、そちらが優先され、SPS Menus は使われません（ビルド時に警告が出ます）。SPS Menus で場所を決めるときは、Path Override を空にしてください。
 
-### Save Sockets Between Worlds
+## 一部の項目だけ別の場所に置く
 
-ON にすると、Socket の ON/OFF 状態がワールドを移動しても保持されるようになります（VRChat のパラメータ保存機能を使います）。
+Socket の切り替えや Auto など、項目を 1 つずつ別の場所に置くこともできます。[メニュー項目を個別に配置する](/spsndmf/menu-items/) を参照してください。個別に置いた項目は、SPS Menus が置くメニューからは外れます。
 
-### Legacy Mode enabled on avatar load
+## 以前の SPS Menus にあった設定
 
-アバターをロードした時点で、SPS メニュー内の「Legacy Compatibility」（DPS / TPS / SPS1 互換モード）を有効にしておくかどうかです。既定は ON です。
+以前の SPS Menus には Menu Icon、Save Sockets Between Worlds、Legacy Mode enabled on avatar load という設定がありましたが、これらは [SPS Options](/spsndmf/sps-options/) に一本化されました。SPS Menus に設定していた内容は引き継がれないため、使っていた場合は SPS Options を追加して設定し直してください。
+
+| 以前の SPS Menus | SPS Options |
+|---|---|
+| Menu Icon | Icon Override |
+| Save Sockets Between Worlds | Save Active Sockets Between Worlds |
+| Legacy Mode enabled on avatar load | Legacy Compatibility の Default On |
 
 ## VRCFury からの移行
 
-VRCFury で「SPS Options」を設定していた場合は、[SPSNDMF Migrator](/migrator/overview/) で SPS Menus に変換できます。VRCFury 側でメニューの場所（例: `身体/SPS`）を指定していた場合、場所の指定は自動では引き継げないため、変換後に上記の手順でオブジェクトを配置してください。
+VRCFury で「SPS Options」を設定していた場合は、[SPSNDMF Migrator](/migrator/overview/) でそのまま SPSNDMF の SPS Options に変換できます。メニューの場所（Path Override）も引き継がれます。

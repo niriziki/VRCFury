@@ -25,4 +25,8 @@ SPS for NDMF が実際にビルド処理の対象とするのは、**SPS Plug** 
 
 VRCFury には、このほかに Global Collider や Haptic Touch Receiver / Sender といったコンポーネントもありますが、これらは SPS for NDMF のビルド処理の対象には含まれていません。既存の VRCFury アバターでこれらを使っている場合は、[SPSNDMF Migrator](/migrator/overview/) で Modular Avatar / VRChat Contacts のネイティブなコンポーネントに変換して使うことを想定しています。詳しくは [移行の流れ](/migrator/migration-flow/) を参照してください。
 
-このほかに、SPS メニューの場所などを調整する補助コンポーネントとして [SPS Menus](/spsndmf/sps-menus/) があります（Plug / Socket があるときに効果を持ちます）。
+このほかに、次の補助コンポーネントがあります（いずれも Plug / Socket があるときに効果を持ちます）。
+
+- [SPS Options](/spsndmf/sps-options/) — アバター全体に関わる SPS の設定をまとめます。
+- [SPS Menus](/spsndmf/sps-menus/) — SPS のメニューを入れる場所を指定します。
+- [SPS Socket Menu Item / SPS Mode Menu Item](/spsndmf/menu-items/) — メニュー項目を 1 つずつ別の場所に置きます。
