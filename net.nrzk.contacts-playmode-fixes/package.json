@@ -1,0 +1,17 @@
+{
+  "name": "net.nrzk.contacts-playmode-fixes",
+  "displayName": "Contacts Play Mode Fixes",
+  "description": "Fixes for VRChat Contacts in Unity play mode: per-avatar player IDs and advanced contact parameters under Gesture Manager and Av3Emulator.",
+  "version": "0.0.1",
+  "license": "VRCFury's Personal License",
+  "licensesUrl": "https://github.com/niriziki/VRCFury/blob/ndmf/LICENSE.md",
+  "changelogUrl": "https://spsndmf.nrzk.net/changelog/contacts-playmode-fixes/",
+  "documentationUrl": "https://spsndmf.nrzk.net/contacts-playmode-fixes/overview/",
+  "unity": "2022.3",
+  "author": {
+    "name": "niriziki"
+  },
+  "vpmDependencies": {
+    "com.vrchat.avatars": ">=3.10.6"
+  }
+}

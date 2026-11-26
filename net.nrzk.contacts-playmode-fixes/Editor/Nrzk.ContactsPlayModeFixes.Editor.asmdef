@@ -1,0 +1,25 @@
+{
+    "name": "Nrzk.ContactsPlayModeFixes.Editor",
+    "rootNamespace": "Nrzk.ContactsPlayModeFixes",
+    "references": [],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "VRCSDKBase.dll",
+        "VRC.Dynamics.dll",
+        "VRC.SDK3.Dynamics.Contact.dll",
+        "0Harmony.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.vrchat.avatars",
+            "expression": "3.11.0-beta.1",
+            "define": "VRCSDK_HAS_UNIQUE_EDITOR_PLAYER_IDS"
+        }
+    ],
+    "noEngineReferences": false
+}
