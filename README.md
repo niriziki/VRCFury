@@ -18,13 +18,14 @@
 
 ## 提供パッケージ
 
-本リポジトリでは以下3つのパッケージを配布している。
+本リポジトリでは以下4つのパッケージを配布している。
 
 | パッケージ | 役割 |
 |---|---|
 | `net.nrzk.spsndmf` (SPS for NDMF) | 本体。VRCFury の SPS 機能を NDMF プラグインとして抽出したもの。 |
 | `net.nrzk.vfstub` (VRCFury Stub) | VRCFury 本体を入れなくても、既存のシーン／プレハブに設定済みの VRCFury コンポーネントを保持したまま開けるようにする互換用パッケージ。編集機能やビルド処理は持たない。**VRCFury 本体と同時にはインストールできない。** |
 | `net.nrzk.spsndmf-migrator` (SPSNDMF Migrator) | VRCFury / VRCFury Stub / SPSNDMF / Modular Avatar / VRChat Contacts の間で SPS 関連コンポーネントを相互変換するエディタ拡張。 |
+| `net.nrzk.contacts-playmode-fixes` (Contacts Play Mode Fixes) | Unity のプレイモードで VRChat の Contact が正しく働くようにするエディタ拡張。`net.nrzk.spsndmf` の依存として一緒に入る。 |
 
 ## インストール
 

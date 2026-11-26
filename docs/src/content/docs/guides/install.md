@@ -22,19 +22,20 @@ VPM リポジトリを登録する代わりに、[Releases](https://github.com/n
 
 ## パッケージ構成
 
-SPS for NDMF は、役割の異なる3つのパッケージで構成されています。
+SPS for NDMF は、役割の異なる4つのパッケージで構成されています。
 
 | パッケージ | 役割 |
 |---|---|
 | **SPS for NDMF**（`net.nrzk.spsndmf`） | 本体。VRCFury の SPS 機能を NDMF プラグインとして抽出したもの。 |
 | **VRCFury Stub**（`net.nrzk.vfstub`） | VRCFury を入れずに、設定済みの VRCFury コンポーネントを（変換前のまま）保持するパッケージ。変換には SPSNDMF Migrator が別途必要です。 |
 | **SPSNDMF Migrator**（`net.nrzk.spsndmf-migrator`） | VRCFury / VRCFury Stub と SPS for NDMF の間で、SPS 関連のコンポーネントを相互に変換できるエディタ拡張。（Plug/Socket以外の関連コンポーネントはVRCFury→MAの片方向変換です。） |
+| **Contacts Play Mode Fixes**（`net.nrzk.contacts-playmode-fixes`） | Unity のプレイモードで Contact が正しく働くようにするエディタ拡張。SPS for NDMF を入れると一緒に入ります。 |
 
 :::caution
 VRCFury Stub は **VRCFuryと同時にインストールすることはできません。** インストールする時はVRCFuryをアンインストールしてから！
 :::
 
-それぞれの詳細は [SPS for NDMF（本体）](/spsndmf/overview/)・[VRCFury Stub](/vfstub/overview/)・[SPSNDMF Migrator](/migrator/overview/) の各ページを参照してください。
+それぞれの詳細は [SPS for NDMF（本体）](/spsndmf/overview/)・[VRCFury Stub](/vfstub/overview/)・[SPSNDMF Migrator](/migrator/overview/)・[Contacts Play Mode Fixes](/contacts-playmode-fixes/overview/) の各ページを参照してください。
 
 ## どれを入れるか
 
