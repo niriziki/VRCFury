@@ -5,9 +5,6 @@
 # patches the same Unity/VRCSDK methods; the stub must not stack a second copy on them.
 Editor-Common/Hooks/PreventComponentDeletionHook.cs :: [VFInit]
 
-# Names a patch class SPSNDMF applies from Editor-Avatars; the stub does not ship that class.
-Editor-Common/Utils/HarmonyUtils.cs :: "VF.Hooks.VrcsdkFixes.FixMaterialContactPlayerIdsHook",
-
 # Hierarchy/"+" menu entries would sit next to SPSNDMF's and read as if VRCFury itself were installed.
 Editor-Common/Menu/SpsMenuItem.cs :: [MenuItem("GameObject/VRCFury/Create SPS Socket", priority = 40)]
 Editor-Common/Menu/SpsMenuItem.cs :: [MenuItem("GameObject/VRCFury/Create SPS Plug", priority = 41)]

@@ -17,5 +17,8 @@
     "nadena.dev.modular-avatar": "^1.15.0",
     "nadena.dev.ndmf": ">=1.11.0 <2.0.0-a"
   },
+  "vpmDependencies": {
+    "net.nrzk.contacts-playmode-fixes": "^1.0.0"
+  },
   "hideInEditor": true
 }

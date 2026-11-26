@@ -13,7 +13,8 @@
         "nadena.dev.ndmf.vrchat",
         "VRC.SDKBase.Editor",
         "VRC.SDK3A.Editor",
-        "com.vrcfury.api"
+        "com.vrcfury.api",
+        "Nrzk.ContactsPlayModeFixes.Editor"
     ],
     "includePlatforms": [
         "Editor"
