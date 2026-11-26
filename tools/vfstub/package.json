@@ -11,7 +11,7 @@
   "author": {
     "name": "niriziki"
   },
-  "dependencies": {
+  "vpmDependencies": {
     "com.vrchat.avatars": ">=3.7.6"
   }
 }
