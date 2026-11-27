@@ -186,7 +186,10 @@ namespace VF.Tests {
         public void SocketUnderAnInactiveParentGetsTheExternalToggleToo() {
             var socketObj = new GameObject("TestSocket");
             socketObj.transform.SetParent(NewChild("Holder", false).transform, false);
-            socketObj.AddComponent<VRCFuryHapticSocket>();
+            var socket = socketObj.AddComponent<VRCFuryHapticSocket>();
+            // A socket only tracks its enabled state once something measures the plug in it.
+            socket.enablePlugLengthParameter = true;
+            socket.plugLengthParameterName = "TestPlugLength";
             AddExternalToggle("Holder", "HolderOn");
 
             var fx = Build();

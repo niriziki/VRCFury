@@ -45,6 +45,7 @@ namespace VF.Plugin {
             typeof(DisableSyncForAapsService),
             typeof(SpsDeclareExternalAapsService),
             typeof(SpsPlugEnabledParameterService),
+            typeof(SpsExternalObjectTogglesService),
             typeof(SpsSelfRequestedFeaturesService),
 
             // ---- SPS menu ----

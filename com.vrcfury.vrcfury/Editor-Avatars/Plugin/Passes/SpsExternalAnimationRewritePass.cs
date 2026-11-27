@@ -26,6 +26,7 @@ namespace VF.Plugin.Passes {
         protected override void Execute(BuildContext context) {
             try {
                 Rewrite(context);
+                RewriteObjectToggles(context);
             } finally {
                 SpsOutputPass.RemoveConsumedPlugs(context.AvatarRootObject);
             }
@@ -75,6 +76,43 @@ namespace VF.Plugin.Passes {
                         obj => remapper.GetVirtualPathForObject((GameObject)obj),
                         GetParameterName
                     );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Makes the merged clips that switch a plug, a socket or one of their parents
+        /// on or off drive the parameter SPS follows that object's state with, the way
+        /// upstream's IsObjectEnabledService does for the clips it can see: as the
+        /// difference from the state the object was built in. Clips SPS generated
+        /// itself already carry it.
+        /// </summary>
+        private static void RewriteObjectToggles(BuildContext context) {
+            var spsCtx = context.GetState<SpsContext>();
+            var toggles = spsCtx?.Injector?.GetService<SpsExternalObjectTogglesService>()?.GetToggles();
+            if (toggles == null) return;
+
+            var animatorServices = context.Extension<AnimatorServicesContext>();
+            var renames = spsCtx.ParameterRenames;
+            foreach (var (obj, initiallyActive, parameter) in toggles) {
+                if (obj == null) continue;
+                var path = animatorServices.ObjectPathRemapper.GetVirtualPathForObject((GameObject)obj);
+                var delta = EditorCurveBinding.FloatCurve("", typeof(Animator),
+                    renames != null && renames.TryGetValue(parameter, out var renamed) ? renamed : parameter);
+                foreach (var clip in animatorServices.AnimationIndex.GetClipsForObjectPath(path).ToArray()) {
+                    if (clip.GetFloatCurve(delta) != null) continue;
+                    var active = clip.GetFloatCurveBindings().Where(binding =>
+                        binding.path == path && binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive"
+                    ).ToArray();
+                    if (active.Length == 0) continue;
+                    var curve = clip.GetFloatCurve(active[0]).Clone();
+                    if (initiallyActive) {
+                        curve.MutateKeys(key => {
+                            key.value -= 1;
+                            return key;
+                        });
+                    }
+                    clip.SetFloatCurve(delta, curve);
                 }
             }
         }
