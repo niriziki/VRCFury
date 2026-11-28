@@ -162,6 +162,21 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void ExternalToggleIsFoundAfterBoneProxyMovesTheParent() {
+            var toy = NewChild("Toy", false);
+            var proxy = toy.AddComponent<ModularAvatarBoneProxy>();
+            proxy.boneReference = HumanBodyBones.Hips;
+            proxy.attachmentMode = BoneProxyAttachmentMode.AsChildAtRoot;
+            var renderer = AddPlug(toy);
+            AddExternalToggle("Toy", "ToyOn");
+
+            var fx = Build();
+
+            Assert.That(SelfDeltas(fx, "ExternalToggleOn"), Is.EqualTo(new[] { 1f }));
+            AssertObjectEnabled(renderer, fx, "ToyOn", (1, 1), (0, 0));
+        }
+
+        [Test]
         public void PlugUnderAnActiveParentStopsDeformingOnceAnExternalClipTurnsTheParentOff() {
             var renderer = AddPlug(NewChild("Toy", true));
             AddExternalToggle("Toy", "ToyOn");
