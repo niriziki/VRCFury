@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using nadena.dev.ndmf;
 using nadena.dev.ndmf.localization;
 using UnityEngine;
 using VF.Component;
+using VF.Model;
+using VF.Model.StateAction;
 
 namespace VF.Plugin {
     /// <summary>
@@ -13,6 +16,7 @@ namespace VF.Plugin {
     internal static class SpsErrors {
         private const string DuplicateComponent = "spsndmf.duplicateComponent";
         private const string SyncedAap = "spsndmf.syncedAap";
+        private const string UnsupportedAction = "spsndmf.unsupportedAction";
 
         private static readonly Dictionary<string, string> English = new Dictionary<string, string> {
             { DuplicateComponent, "A GameObject has {2} \"{0}\" components" },
@@ -21,6 +25,9 @@ namespace VF.Plugin {
             { SyncedAap, "Parameter \"{0}\" is driven by SPS but is network synced" },
             { SyncedAap + ":description", "An animated (AAP) parameter is overwritten locally on every client, so syncing it only wastes parameter space." },
             { SyncedAap + ":hint", "Uncheck \"Synced\" for this parameter in the avatar's Expression Parameters." },
+            { UnsupportedAction, "The \"{0}\" action has no effect in SPS for NDMF" },
+            { UnsupportedAction + ":description", "SPS for NDMF does not support this action, so the avatar is built as if the action were not there." },
+            { UnsupportedAction + ":hint", "Remove the action from the object below." },
         };
 
         private static readonly Dictionary<string, string> Japanese = new Dictionary<string, string> {
@@ -30,6 +37,9 @@ namespace VF.Plugin {
             { SyncedAap, "パラメータ「{0}」は SPS が駆動していますが同期が有効です" },
             { SyncedAap + ":description", "アニメーションで書き込まれる(AAP)パラメータは各クライアントでローカルに上書きされるため、同期してもパラメータ容量を消費するだけです。" },
             { SyncedAap + ":hint", "アバターの Expression Parameters でこのパラメータの Synced を外してください。" },
+            { UnsupportedAction, "「{0}」アクションは SPS for NDMF では効きません" },
+            { UnsupportedAction + ":description", "SPS for NDMF はこのアクションに対応していないため、アバターはこのアクションが無いものとしてビルドされます。" },
+            { UnsupportedAction + ":hint", "下のオブジェクトからこのアクションを削除してください。" },
         };
 
         private static readonly Localizer localizer = new Localizer(
@@ -42,6 +52,34 @@ namespace VF.Plugin {
 
         public static void ReportSyncedAap(string paramName) {
             ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, SyncedAap, paramName);
+        }
+
+        /// <summary>
+        /// Some actions only mark a parameter and leave the work to a service that
+        /// SpsServiceFilter does not run, so they would silently do nothing.
+        /// </summary>
+        public static void ReportUnsupportedActions(GameObject avatarObject) {
+            foreach (var socket in avatarObject.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
+                ReportUnsupportedActions(socket.gameObject,
+                    socket.depthActions2.Select(d => d.actionSet).Append(socket.activeActions));
+            }
+            foreach (var plug in avatarObject.GetComponentsInChildren<VRCFuryHapticPlug>(true)) {
+                ReportUnsupportedActions(plug.gameObject,
+                    plug.depthActions2.Select(d => d.actionSet).Append(plug.postBakeActions));
+            }
+        }
+
+        private static void ReportUnsupportedActions(GameObject owner, IEnumerable<State> states) {
+            var actions = states
+                .Where(state => state?.actions != null)
+                .SelectMany(state => state.actions)
+                .ToArray();
+            void ReportIfUsed<T>(string displayName) {
+                if (!actions.OfType<T>().Any()) return;
+                ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, UnsupportedAction, displayName, owner);
+            }
+            ReportIfUsed<DisableGesturesAction>("Disable Hand Controls");
+            ReportIfUsed<WorldDropAction>("World Drop");
         }
 
         /// <returns>false if the avatar must not be built</returns>
