@@ -5,6 +5,7 @@ using nadena.dev.ndmf;
 using nadena.dev.ndmf.animator;
 using UnityEditor;
 using UnityEngine;
+using VF.Exceptions;
 using VF.Service;
 using VF.Utils;
 using VF.Utils.Controller;
@@ -63,6 +64,18 @@ namespace VF.Plugin.Passes {
                         bridge => bake.RewriteClipForSps(bridge, rewrite),
                         obj => remapper.GetVirtualPathForObject((GameObject)obj)
                     );
+                }
+
+                // MA writes the initial state of a Material Setter or Material Swap straight
+                // into the renderer, and does not animate one that never varies at all, so
+                // the clips above do not cover it.
+                try {
+                    rewrite.skin.sharedMaterials = rewrite.skin.sharedMaterials
+                        .Select((mat, slotNum) => rewrite.configureMaterial(slotNum, mat))
+                        .ToArray();
+                } catch (Exception e) {
+                    throw new ExceptionWithCause(
+                        $"Failed to patch materials for SPS Plug: {rewrite.plugObject.GetDebugPath()}", e);
                 }
             }
         }
