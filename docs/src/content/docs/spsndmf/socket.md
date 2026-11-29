@@ -101,6 +101,18 @@ Activation distance の値の意味：
 
 距離を常時測定し、その値をなめらかにアニメーションへ反映し続ける仕組みです。典型的な使い道としては、挿入の深さに応じてブレンドシェイプの値を連続的に変化させたり、専用のアニメーションクリップを深度に連動して再生させたりする用途があります。
 
+### アクションの注意点
+
+Actions に指定できるアクションのうち、次のものは動作に制約があります。[Active Animation](#active-animation) と、[Plug](/spsndmf/plug/) の Depth Animations / Post-Bake Actions でも同じです。
+
+- **Disable Hand Controls** と **World Drop** は、SPS for NDMF では効きません。設定されていると、ビルド時に NDMF Console へ警告が表示されます。
+- **Disable Blinking** と **Disable Visemes** は、アクションが有効な間だけまばたき・口の動きを止め、終わると通常のトラッキングに戻します。アバター側で目や口のトラッキングを別に切り替えている場合、アクションが終わった時点でその設定は上書きされます。
+- 体の動き（Humanoid のポーズ）を含むアニメーションクリップも同じで、アクションが終わると頭・手足・指のトラッキングを通常に戻します。
+
+:::caution
+アバターの読み込み直後からアクションが有効になっている場合（メニューの状態を保存している Socket を ON のままにしていた場合など）、まばたき・口の動きを止める指定が効かないことがあります。その場合は、Socket を一度 OFF にしてから ON にし直してください。
+:::
+
 ## Active Animation
 
 **Enable Active Animation** をオンにすると、この Socket がメニューで ON になっている間だけ再生されるアニメーション（Action Set）を1つ設定できます。
