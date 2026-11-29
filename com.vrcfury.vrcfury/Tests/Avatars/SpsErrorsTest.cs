@@ -121,6 +121,27 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void DisableHandControlsInsideSmoothLoopIsReported() {
+            var socket = NewChild("socket").AddComponent<VRCFuryHapticSocket>();
+            socket.activeActions = new State { actions = { new SmoothLoopAction {
+                state1 = new State(),
+                state2 = new State { actions = { new DisableGesturesAction() } }
+            } } };
+
+            AssertUnsupportedActionWarning(socket.gameObject, "Disable Hand Controls");
+        }
+
+        [Test]
+        public void WorldDropInsideFlipbookBuilderIsReported() {
+            var socket = NewChild("socket").AddComponent<VRCFuryHapticSocket>();
+            socket.activeActions = new State { actions = { new FlipBookBuilderAction { pages = {
+                new FlipBookBuilderAction.FlipBookPage { state = new State { actions = { new WorldDropAction() } } }
+            } } } };
+
+            AssertUnsupportedActionWarning(socket.gameObject, "World Drop");
+        }
+
+        [Test]
         public void TheSameActionTwiceOnOneComponentIsReportedOnce() {
             var socket = NewChild("socket").AddComponent<VRCFuryHapticSocket>();
             socket.activeActions = new State { actions = { new DisableGesturesAction(), new DisableGesturesAction() } };

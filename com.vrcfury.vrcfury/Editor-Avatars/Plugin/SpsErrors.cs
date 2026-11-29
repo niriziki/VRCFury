@@ -7,6 +7,7 @@ using UnityEngine;
 using VF.Component;
 using VF.Model;
 using VF.Model.StateAction;
+using Action = VF.Model.StateAction.Action;
 
 namespace VF.Plugin {
     /// <summary>
@@ -70,16 +71,24 @@ namespace VF.Plugin {
         }
 
         private static void ReportUnsupportedActions(GameObject owner, IEnumerable<State> states) {
-            var actions = states
-                .Where(state => state?.actions != null)
-                .SelectMany(state => state.actions)
-                .ToArray();
+            var actions = states.SelectMany(AllActions).ToArray();
             void ReportIfUsed<T>(string displayName) {
                 if (!actions.OfType<T>().Any()) return;
                 ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, UnsupportedAction, displayName, owner);
             }
             ReportIfUsed<DisableGesturesAction>("Disable Hand Controls");
             ReportIfUsed<WorldDropAction>("World Drop");
+        }
+
+        private static IEnumerable<Action> AllActions(State state) {
+            if (state?.actions == null) yield break;
+            foreach (var action in state.actions) {
+                yield return action;
+                var nested = action is SmoothLoopAction loop ? new[] { loop.state1, loop.state2 }
+                    : action is FlipBookBuilderAction flipbook ? flipbook.pages.Select(page => page.state)
+                    : Enumerable.Empty<State>();
+                foreach (var inner in nested.SelectMany(AllActions)) yield return inner;
+            }
         }
 
         /// <returns>false if the avatar must not be built</returns>
