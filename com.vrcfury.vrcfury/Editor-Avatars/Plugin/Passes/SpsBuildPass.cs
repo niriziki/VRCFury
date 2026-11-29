@@ -24,6 +24,7 @@ namespace VF.Plugin.Passes {
             if (avatar == null) return;
 
             if (!SpsErrors.CheckDuplicateComponents(avatarObj)) return;
+            SpsErrors.ReportUnsupportedActions(avatarObj);
 
             // Check if any SPS components exist
             var hasSps = avatarObj.GetComponentInChildren<VRCFuryHapticPlug>(true) != null

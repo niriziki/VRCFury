@@ -58,6 +58,7 @@ namespace VF.Plugin {
             typeof(MakeAllSyncedDriversLocalService),
             typeof(RemoveVrcGlobalsFromExpressionParamsService),
             typeof(TrackingConflictResolverService),
+            typeof(SpsTrackingControlRefreshService),
             typeof(FloatToDriverService),
             typeof(AnimatorLayerControlOffsetService),
             typeof(FinalizeMenuService),
