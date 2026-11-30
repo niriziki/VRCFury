@@ -1,0 +1,63 @@
+using System.Linq;
+using System.Reflection;
+using nadena.dev.ndmf;
+using NUnit.Framework;
+using UnityEngine;
+using VF.Component;
+
+namespace VF.Tests {
+    /// <summary>
+    /// Full NDMF build (through Transforming) of an avatar whose SPS build throws. NDMF files
+    /// the exception and carries on with the remaining passes, and in play mode the avatar is
+    /// used as it was left, so the failure must not leave anything of SPS's behind.
+    /// </summary>
+    [Category("VRCFury")]
+    public class SpsBuildFailureTest {
+        private GameObject avatar;
+
+        [SetUp]
+        public void SetUp() {
+            avatar = MaHierarchyResolverTest.BuildMinimalHumanoidAvatar();
+        }
+
+        [TearDown]
+        public void TearDown() {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
+            if (avatar != null) Object.DestroyImmediate(avatar);
+        }
+
+        [Test]
+        public void FailedBuildKeepsTheAvatarHumanoidAndOutputsNothing() {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+
+            var animator = avatar.GetComponent<Animator>();
+            var humanoid = animator.avatar;
+            Assert.That(humanoid, Is.Not.Null, "the test avatar is not humanoid");
+
+            // A deforming plug with no mesh to deform cannot be built.
+            var plugObj = new GameObject("PlugWithoutMesh");
+            plugObj.transform.SetParent(avatar.transform, false);
+            plugObj.AddComponent<VRCFuryHapticPlug>();
+
+            var processorType = typeof(BuildContext).Assembly.GetType("nadena.dev.ndmf.AvatarProcessor");
+            var process = processorType
+                .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .First(m => {
+                    var ps = m.GetParameters();
+                    return m.Name == "ProcessAvatar" && ps.Length == 2
+                        && ps[0].ParameterType == typeof(GameObject) && ps[1].ParameterType == typeof(BuildPhase);
+                });
+            var errors = ErrorReport.CaptureErrors(
+                () => process.Invoke(null, new object[] { avatar, BuildPhase.Transforming }));
+            Assert.That(errors.Any(e => e.TheError.Severity >= ErrorSeverity.Error), Is.True,
+                "the plug was expected to fail the build");
+
+            Assert.That(animator.avatar, Is.SameAs(humanoid),
+                "the avatar lost its humanoid rig, so locomotion and gestures would stop");
+            Assert.That(avatar.transform.Find("SPS-NDMF Output"), Is.Null,
+                "a half-built SPS was handed to Modular Avatar");
+            Assert.That(avatar.GetComponentsInChildren<VRCFuryHapticPlug>(true), Is.Empty,
+                "the plug component was left on the avatar");
+        }
+    }
+}
