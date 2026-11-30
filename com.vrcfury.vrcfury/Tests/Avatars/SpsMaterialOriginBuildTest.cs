@@ -7,6 +7,8 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using VF.Component;
+using VF.Model;
+using VF.Model.StateAction;
 using VF.Plugin;
 using VRC.SDK3.Avatars.Components;
 
@@ -48,9 +50,9 @@ namespace VF.Tests {
         public void TearDown() {
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
             if (avatar != null) Object.DestroyImmediate(avatar);
-            if (plugMesh != null) Object.DestroyImmediate(plugMesh);
-            if (plugMat != null) Object.DestroyImmediate(plugMat);
-            if (otherMat != null) Object.DestroyImmediate(otherMat);
+            if (plugMesh != null) Object.DestroyImmediate(plugMesh, true);
+            if (plugMat != null) Object.DestroyImmediate(plugMat, true);
+            if (otherMat != null) Object.DestroyImmediate(otherMat, true);
         }
 
         private GameObject NewChild(string name) {
@@ -97,6 +99,30 @@ namespace VF.Tests {
             var context = Build();
 
             AssertTracedTo(context, plugRenderer.sharedMaterials[0], plugMat);
+        }
+
+        [Test]
+        public void MaterialCopiedOnAnotherRendererIsTracedToItsOriginal() {
+            var otherRenderer = NewChild("OtherMesh").AddComponent<SkinnedMeshRenderer>();
+            otherRenderer.sharedMesh = plugMesh;
+            otherRenderer.sharedMaterials = new[] { otherMat };
+            // A post-bake action changes the resting value of a material property, which
+            // makes SPS put a changed copy of the material on that renderer.
+            plugRenderer.GetComponent<VRCFuryHapticPlug>().postBakeActions = new State { actions = {
+                new MaterialPropertyAction {
+                    renderer2 = otherRenderer.gameObject,
+                    propertyName = "_Glossiness",
+                    propertyType = MaterialPropertyAction.Type.Float,
+                    value = 0.9f,
+                }
+            } };
+
+            var context = Build();
+
+            var result = otherRenderer.sharedMaterials[0];
+            Assert.That(result.GetFloat("_Glossiness"), Is.EqualTo(0.9f).Within(0.001f),
+                "the post-bake action did not change the material");
+            AssertTracedTo(context, result, otherMat);
         }
 
         [Test]

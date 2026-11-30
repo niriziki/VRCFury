@@ -90,6 +90,8 @@ namespace VF.Plugin.Passes {
                 // The build nulls every Animator's humanoid Avatar and only restores it at its end.
                 injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
             }
+
+            SpsMaterialOriginService.RegisterCopies(avatarObj);
         }
     }
 }
