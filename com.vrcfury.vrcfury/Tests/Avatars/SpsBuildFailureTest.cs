@@ -1,15 +1,17 @@
 using System.Linq;
 using System.Reflection;
+using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
 using NUnit.Framework;
 using UnityEngine;
 using VF.Component;
+using VRC.SDK3.Avatars.Components;
 
 namespace VF.Tests {
     /// <summary>
     /// Full NDMF build (through Transforming) of an avatar whose SPS build throws. NDMF files
     /// the exception and carries on with the remaining passes, and in play mode the avatar is
-    /// used as it was left, so the failure must not leave anything of SPS's behind.
+    /// used as it was left, so a half-built result must not reach Modular Avatar.
     /// </summary>
     [Category("VRCFury")]
     public class SpsBuildFailureTest {
@@ -39,6 +41,11 @@ namespace VF.Tests {
             plugObj.transform.SetParent(avatar.transform, false);
             plugObj.AddComponent<VRCFuryHapticPlug>();
 
+            var menusObj = new GameObject("SpsMenus");
+            menusObj.transform.SetParent(avatar.transform, false);
+            menusObj.AddComponent<VRCFurySpsMenus>();
+            menusObj.AddComponent<ModularAvatarMenuInstaller>();
+
             var processorType = typeof(BuildContext).Assembly.GetType("nadena.dev.ndmf.AvatarProcessor");
             var process = processorType
                 .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
@@ -58,6 +65,9 @@ namespace VF.Tests {
                 "a half-built SPS was handed to Modular Avatar");
             Assert.That(avatar.GetComponentsInChildren<VRCFuryHapticPlug>(true), Is.Empty,
                 "the plug component was left on the avatar");
+            var menu = avatar.GetComponent<VRCAvatarDescriptor>().expressionsMenu;
+            Assert.That(menu == null || menu.controls.All(c => c.name != "SpsMenus"),
+                "the SPS Menus component showed up as an empty menu folder");
         }
     }
 }

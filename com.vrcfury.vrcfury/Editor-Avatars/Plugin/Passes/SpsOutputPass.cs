@@ -57,6 +57,10 @@ namespace VF.Plugin.Passes {
             var spsCtx = context.GetState<SpsContext>();
             if (spsCtx.AvatarOutput == null) {
                 RemoveConsumedComponents(context.AvatarRootObject);
+                // Left in place, it would show up as an empty menu folder.
+                foreach (var spsMenus in context.AvatarRootObject.GetComponentsInChildren<VRCFurySpsMenus>(true)) {
+                    UnityEngine.Object.DestroyImmediate(spsMenus);
+                }
                 return;
             }
 
