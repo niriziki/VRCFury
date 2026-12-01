@@ -8,6 +8,7 @@ Editor-Avatars/Menu/HapticsToggleMenuItem.cs MenuItem 2
 Editor-Avatars/StubSpsParameterProviders.cs NdmfRegistration 2
 Editor-Avatars/Utils/ClosestBoneUtils.cs VFInit 1
 Editor-Avatars/Utils/CollapseUtils.cs VFInit 1
+Editor-Avatars/Utils/MaHierarchyResolver.cs InitializeOnLoad 1
 Editor-Avatars/Utils/RecorderUtils.cs VFInit 1
 Editor-Avatars/VRCFPackageUtils.cs VFInit 1
 Editor-Common/Component/VRCFuryHideGizmoUnlessSelectedEditor.cs VFInit 1

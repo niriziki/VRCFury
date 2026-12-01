@@ -26,7 +26,7 @@ namespace VF.Builder.Haptics {
                         .Select(bone => Array.IndexOf(skin.bones, (Transform)bone))
                         .Where(id => id >= 0)
                         .ToImmutableHashSet();
-                    firstBone = firstBone.parent;
+                    firstBone = PlugHierarchy.GetParent(firstBone);
                 }
             }
 
