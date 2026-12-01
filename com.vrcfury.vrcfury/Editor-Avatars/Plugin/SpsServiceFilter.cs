@@ -63,6 +63,7 @@ namespace VF.Plugin {
             typeof(SpsTrackingControlRefreshService),
             typeof(FloatToDriverService),
             typeof(AnimatorLayerControlOffsetService),
+            typeof(SpsLayerControlLocalizeService),
             typeof(FinalizeMenuService),
             typeof(FixMenuIconTexturesService),
 
