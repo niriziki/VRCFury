@@ -18,7 +18,7 @@ namespace VF.Plugin {
         private const string DuplicateComponent = "spsndmf.duplicateComponent";
         private const string SyncedAap = "spsndmf.syncedAap";
         private const string UnsupportedAction = "spsndmf.unsupportedAction";
-        private const string PlugVertexCountChanged = "spsndmf.plugVertexCountChanged";
+        internal const string PlugVertexCountChanged = "spsndmf.plugVertexCountChanged";
 
         private static readonly Dictionary<string, string> English = new Dictionary<string, string> {
             { DuplicateComponent, "A GameObject has {2} \"{0}\" components" },

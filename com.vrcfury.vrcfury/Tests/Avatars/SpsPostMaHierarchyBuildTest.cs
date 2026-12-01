@@ -11,9 +11,10 @@ using VRC.SDK3.Dynamics.PhysBone.Components;
 
 namespace VF.Tests {
     /// <summary>
-    /// Full NDMF build (through Transforming) of sockets that Modular Avatar moves after SPS has
-    /// baked them, verifying that SPS treats them by where they end up (head chop, PhysBone
-    /// exclusion, scale check), as upstream does by running after MA.
+    /// Full NDMF build (through Transforming) of plugs and sockets that Modular Avatar moves or
+    /// changes after SPS has baked them, verifying that SPS treats them by where they end up (head
+    /// chop, PhysBone exclusion, scale check, plug bounds and vertex count), as upstream does by
+    /// running after MA.
     /// </summary>
     [Category("VRCFury")]
     public class SpsPostMaHierarchyBuildTest {
@@ -144,16 +145,24 @@ namespace VF.Tests {
             shape.Object.Set(renderer.gameObject);
             changer.Shapes.Add(shape);
 
-            var errors = Build().Where(e => e.TheError.Severity >= ErrorSeverity.Error).ToArray();
+            var errors = Build();
 
-            Assert.That(errors.Select(e => e.TheError.ToMessage()), Has.Some.Matches<string>(m => m.Contains("vertices") || m.Contains("頂点")),
+            Assert.That(VertexCountErrors(errors), Is.Not.Empty,
                 "vertices Modular Avatar deleted after SPS baked the mesh were not reported");
         }
 
         [Test]
         public void PlugMeshKeepingItsVerticesIsNotReported() {
             AddPlug(withShape: true);
-            AssertNoErrors(Build());
+            var errors = Build();
+            AssertNoErrors(errors);
+            Assert.That(VertexCountErrors(errors), Is.Empty);
+        }
+
+        private static SimpleError[] VertexCountErrors(List<ErrorContext> errors) {
+            return errors.Select(e => e.TheError).OfType<SimpleError>()
+                .Where(e => e.TitleKey == VF.Plugin.SpsErrors.PlugVertexCountChanged)
+                .ToArray();
         }
 
         [Test]

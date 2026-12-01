@@ -7,9 +7,11 @@ using VF.Utils;
 
 namespace VF.Plugin.Passes {
     /// <summary>
-    /// Upstream VRCFury runs after Modular Avatar, so its checks that depend on where an object
-    /// sits in the hierarchy see the objects MA has moved (Bone Proxy, Merge Armature, Replace
-    /// Object) at their final place. SPS runs before MA, so those checks run here instead.
+    /// Upstream VRCFury runs after Modular Avatar, so it sees the hierarchy and renderers as MA
+    /// left them (Bone Proxy, Merge Armature, Replace Object, Shape Changer). SPS runs before MA,
+    /// so what depends on MA's result is done here instead: head chop registration, the scale
+    /// check, extending the bounds of plug renderers, Update When Offscreen, and the check that
+    /// a plug's vertex count is unchanged.
     /// </summary>
     internal class SpsPostMaHierarchyPass : Pass<SpsPostMaHierarchyPass> {
         public override string DisplayName => "SPS Post-MA Hierarchy";

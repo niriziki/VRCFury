@@ -22,12 +22,13 @@ namespace VF.Plugin {
         /// Plug and socket objects with the type name upstream's scale check reports them by,
         /// captured before the build because it destroys the components.
         /// </summary>
-        public IReadOnlyList<(GameObject owner, string type)> ScaleCheckedOwners { get; set; }
+        public IReadOnlyList<(GameObject owner, string type)> ScaleCheckedOwners { get; set; } = System.Array.Empty<(GameObject owner, string type)>();
 
         /// <summary>
         /// Renderers of plugs that SPS deforms, with the bake root they were baked against, the
         /// plug length in the bake root's local space, and the vertex count SPS baked.
         /// </summary>
         public IReadOnlyList<(Renderer renderer, GameObject bakeRoot, float localLength, int vertexCount)> DeformedRenderers { get; set; }
+            = System.Array.Empty<(Renderer renderer, GameObject bakeRoot, float localLength, int vertexCount)>();
     }
 }

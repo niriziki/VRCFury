@@ -83,13 +83,15 @@ namespace VF.Plugin.Passes {
             var spsCtx = context.GetState<SpsContext>();
             spsCtx.Injector = injector;
             spsCtx.AvatarOutput = output;
-            spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
-                .Where(plug => !plug.fromSpsForAll)
-                .Select(plug => (plug.gameObject, "plug"))
-                .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
-                    .Where(socket => !socket.fromSpsForAll)
-                    .Select(socket => (socket.gameObject, "socket")))
-                .ToList();
+            if (BuildTargetUtils.IsDesktop()) {
+                spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
+                    .Where(plug => !plug.fromSpsForAll)
+                    .Select(plug => (plug.gameObject, "plug"))
+                    .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
+                        .Where(socket => !socket.fromSpsForAll)
+                        .Select(socket => (socket.gameObject, "socket")))
+                    .ToList();
+            }
 
             var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
 

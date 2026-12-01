@@ -25,7 +25,7 @@ namespace VF.Plugin {
      * and nothing else, and TpsScaleFix always names a single renderer.
      *
      * Whether a bake root is under the head depends on where Modular Avatar moves it, so
-     * SpsPostMaHierarchyPass applies ShowInFirstPerson after MA rather than during the build.
+     * SpsPostMaHierarchyPass applies ShowInFirstPerson after MA.
      */
     [VFService]
     internal class SpsSelfRequestedFeaturesService {
