@@ -5,6 +5,7 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VF.Component;
+using VF.Service;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
 
@@ -75,12 +76,14 @@ namespace VF.Plugin.Passes {
             // Controllers → MA Merge Animator
             foreach (var kvp in output.Controllers) {
                 if (kvp.Value is AnimatorController ac) {
+                    var defaults = kvp.Key == VRCAvatarDescriptor.AnimLayerType.FX
+                        ? SplitDefaultsLayer(spsCtx, ac)
+                        : null;
                     PreserveFirstLayerWeight(ac);
-                    var merge = outputObj.AddComponent<ModularAvatarMergeAnimator>();
-                    merge.animator = ac;
-                    merge.layerType = kvp.Key;
-                    merge.pathMode = MergeAnimatorPathMode.Absolute;
-                    merge.matchAvatarWriteDefaults = true;
+                    AddMergeAnimator(outputObj, ac, kvp.Key, 0);
+                    if (defaults != null) {
+                        AddMergeAnimator(outputObj, defaults, kvp.Key, int.MinValue);
+                    }
                 }
             }
 
@@ -126,6 +129,40 @@ namespace VF.Plugin.Passes {
             }
 
             RemoveConsumedComponents(avatarObj);
+        }
+
+        private static void AddMergeAnimator(
+            GameObject outputObj, AnimatorController controller,
+            VRCAvatarDescriptor.AnimLayerType type, int layerPriority) {
+            var merge = outputObj.AddComponent<ModularAvatarMergeAnimator>();
+            merge.animator = controller;
+            merge.layerType = type;
+            merge.layerPriority = layerPriority;
+            merge.pathMode = MergeAnimatorPathMode.Absolute;
+            merge.matchAvatarWriteDefaults = true;
+        }
+
+        /**
+         * Upstream keeps the layer holding the recorded defaults at the bottom of the avatar's FX, so
+         * the avatar's own layers animating the same properties still win over it. Merged with the
+         * rest of SPS it would land above them, so it goes into a controller of its own that Modular
+         * Avatar puts below them.
+         */
+        private static AnimatorController SplitDefaultsLayer(SpsContext spsCtx, AnimatorController controller) {
+            var defaultsLayer = spsCtx.Injector?.GetService<FixWriteDefaultsService>()?.GetDefaultLayer();
+            if (defaultsLayer == null || !defaultsLayer.TryGetLayerId(out var index)) return null;
+
+            var layers = controller.layers;
+            var defaults = new AnimatorController {
+                name = controller.name,
+                parameters = controller.parameters,
+                layers = new[] { layers[index] }
+            };
+            if (UnityEditor.AssetDatabase.Contains(controller)) {
+                UnityEditor.AssetDatabase.AddObjectToAsset(defaults, controller);
+            }
+            controller.layers = layers.Where((_, i) => i != index).ToArray();
+            return defaults;
         }
 
         /**
