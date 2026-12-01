@@ -59,6 +59,22 @@ Plug のマテリアルは、これらの対象から外してください。
 
 Material Setter / Material Swap で Plug に載せるマテリアルにも、通常のシェーダーを使ってください。DPS / TPS のマテリアルを載せると、ビルドがエラーになります。
 
+## Modular Avatar で Plug を移動するとき
+
+Plug のオブジェクトを Modular Avatar の Bone Proxy や Replace Object で体のボーンへ付ける場合、SPS for NDMF は移動した後の配置に合わせて Plug を処理します。
+
+- **メッシュの検出** — メッシュの自動検出（Automatically find mesh）と、ボーンウェイトによる範囲の絞り込み（Automatically mask using bone weights）は、付け先のボーンを基準に行います。
+- **長さ・太さの検出** — Bone Proxy の配置モードが、Plug の位置や向きを付け先に合わせるもの（既定の「子として・ルートに配置」など）の場合、ビルドでは、合わせた後の位置と向きで長さ・太さを測ります。シーン上のギズモは、いま置いてある位置で測った値を表示します。
+
+Plug のメッシュが Plug と一緒に移動する場合（Plug とメッシュが同じプレハブに入っている場合など）は、どこに置いてあっても寸法は変わりません。
+
+:::caution
+次の場合、ビルドでも移動する前の配置で測ります。Plug は、あらかじめ付け先のボーンに合わせて置いてください。
+
+- Bone Proxy の「スケールを合わせる」（Match scale）で、Plug の大きさが変わる（位置と向きは合わせた後で測りますが、大きさの変化は入りません）
+- Bone Proxy を付けたオブジェクトの中に Merge Armature がある。または、他の Merge Armature が、そのオブジェクトの中のボーンを統合先にしている
+:::
+
 ## メッシュや大きさを変える機能と併用するとき
 
 SPS for NDMF は、Modular Avatar より先に Plug を処理します（[動作するタイミング](/spsndmf/overview/#動作するタイミング)を参照）。そのため、ビルド時に Plug のメッシュや大きさを変える機能とは、次の制約があります。
