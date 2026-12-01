@@ -13,7 +13,7 @@ namespace VF.Tests {
     /// <summary>
     /// Full NDMF build (through Transforming) of sockets that Modular Avatar moves after SPS has
     /// baked them, verifying that SPS treats them by where they end up (head chop, PhysBone
-    /// exclusion), as upstream does by running after MA.
+    /// exclusion, scale check), as upstream does by running after MA.
     /// </summary>
     [Category("VRCFury")]
     public class SpsPostMaHierarchyBuildTest {
@@ -95,6 +95,25 @@ namespace VF.Tests {
             AssertNoErrors(Build());
 
             Assert.That(HeadChopTargets(), Has.No.Member(BakeRoot(socket)));
+        }
+
+        [Test]
+        public void SocketMovedUnderNonUniformScaleIsReported() {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            var squashed = new GameObject("Squashed").transform;
+            squashed.SetParent(Bone(HumanBodyBones.Hips), false);
+            squashed.localScale = new Vector3(1, 2, 1);
+            AddProxiedSocket("SquashedSocket", squashed);
+            var headSocket = AddProxiedSocket("HeadSocket", Bone(HumanBodyBones.Head));
+
+            var errors = Build();
+
+            Assert.That(errors.Where(e => e.TheError.Severity >= ErrorSeverity.Error)
+                    .Select(e => e.TheError.ToMessage()),
+                Has.Some.Contains("non-uniform scale").And.Some.Contains("SquashedSocket"),
+                "a socket moved under a non-uniform scale was not reported");
+            Assert.That(HeadChopTargets(), Has.Member(BakeRoot(headSocket)),
+                "the rest of the pass did not run after the scale error");
         }
 
         private VRCPhysBone AddPhysBoneChain(out Transform middle) {

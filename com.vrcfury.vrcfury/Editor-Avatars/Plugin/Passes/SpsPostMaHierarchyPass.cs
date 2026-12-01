@@ -1,4 +1,6 @@
+using System;
 using nadena.dev.ndmf;
+using VF.Builder.Haptics;
 
 namespace VF.Plugin.Passes {
     /// <summary>
@@ -10,10 +12,21 @@ namespace VF.Plugin.Passes {
         public override string DisplayName => "SPS Post-MA Hierarchy";
 
         protected override void Execute(BuildContext context) {
-            var injector = context.GetState<SpsContext>().Injector;
-            if (injector == null) return;
+            var spsCtx = context.GetState<SpsContext>();
+            if (spsCtx.Injector == null) return;
 
-            injector.GetService<SpsSelfRequestedFeaturesService>().ApplyShowInFirstPerson();
+            foreach (var (owner, type) in spsCtx.ScaleCheckedOwners) {
+                if (owner == null) continue;
+                using (ErrorReport.WithContextObject(owner)) {
+                    try {
+                        HapticUtils.AssertValidScale(owner, type);
+                    } catch (Exception e) {
+                        ErrorReport.ReportException(e);
+                    }
+                }
+            }
+
+            spsCtx.Injector.GetService<SpsSelfRequestedFeaturesService>().ApplyShowInFirstPerson();
         }
     }
 }

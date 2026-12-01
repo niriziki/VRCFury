@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine;
 using VF.Injector;
 
 namespace VF.Plugin {
@@ -16,5 +17,11 @@ namespace VF.Plugin {
         /// MA have to look up SPS parameter names through this to reach their final names.
         /// </summary>
         public IReadOnlyDictionary<string, string> ParameterRenames { get; set; }
+
+        /// <summary>
+        /// Plug and socket objects with the type name upstream's scale check reports them by,
+        /// captured before the build because it destroys the components.
+        /// </summary>
+        public IReadOnlyList<(GameObject owner, string type)> ScaleCheckedOwners { get; set; }
     }
 }
