@@ -8,6 +8,17 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.1] - 2026-12-01
+### Changed / 変更
+- Version bump to keep the release line aligned with SPS for NDMF 1.1442.1.
+
+  SPS for NDMF 1.1442.1 とバージョンを揃えるためのリリースです。
+
+### Fixed / 修正
+- The inspector and the scene gizmo of an SPS Plug that Modular Avatar Bone Proxy or Replace Object attaches to a bone of another mesh now find that mesh and limit the plug to the part that follows that bone. Before, no mesh was found for such a plug.
+
+  Modular Avatar の Bone Proxy や Replace Object で別のメッシュのボーンへ付ける SPS Plug について、インスペクターとシーン上のギズモが、そのメッシュを見つけ、そのボーンに追従する部分だけを Plug として扱うようになりました。これまでは、このような Plug のメッシュが見つかりませんでした。
+
 ## [1.1442.0] - 2026-11-14
 ### Changed / 変更
 - Version bump to keep the release line aligned with SPS for NDMF 1.1442.0, with the bundled VRCFury source updated to upstream 1.1442.0.

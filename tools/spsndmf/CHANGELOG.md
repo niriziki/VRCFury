@@ -8,6 +8,60 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.1] - 2026-12-01
+### Fixed / 修正
+- Fixed locomotion and hand gestures not playing on an avatar that has an SPS Plug with **Enable Deformation** on and two or more SPS Sockets with a menu toggle.
+
+  **Enable Deformation** がオンの SPS Plug と、メニューのトグルを持つ SPS Socket 2つ以上の両方があるアバターで、歩行などの移動のアニメーションとハンドジェスチャーが再生されない問題を修正しました。
+- Fixed SPS actions stopping the avatar's own animations. When a Depth Animation or an Active Animation moved something that the avatar's own FX layers also animate (a blendshape, an object toggle and so on), the avatar's own animation of it had no effect, even while the SPS action was not active. The layer in which SPS keeps the initial values is now placed at the bottom of FX, as VRCFury does.
+
+  SPS のアクションが、アバター自身のアニメーションを効かなくする問題を修正しました。Depth Animations や Active Animation が動かすもの（ブレンドシェイプ、オブジェクトの表示など）を、アバター自身の FX のレイヤーでも動かしている場合、SPS のアクションが働いていない間も、アバター側のアニメーションが効きませんでした。SPS が初期値を持たせているレイヤーを、VRCFury と同じく FX の一番下に置くようにしました。
+- Fixed an SPS action switching off one of the avatar's own FX layers. This happened once a Depth Animation or an Active Animation had played and stopped an animation clip that contains finger poses together with something else, such as a blendshape or an object toggle. The toggles and expressions in that layer then stopped working.
+
+  SPS のアクションが、アバター自身の FX のレイヤーの1つを無効にしてしまう問題を修正しました。指のポーズと、それ以外のもの（ブレンドシェイプ、オブジェクトの表示など）の両方を含むアニメーションクリップを Depth Animations や Active Animation が一度再生して止めると起き、そのレイヤーのトグルや表情が効かなくなっていました。
+- Fixed SPS reverting the avatar's own tracking control every few seconds. When an avatar had an SPS action that uses **Disable Blinking**, **Disable Visemes** or an animation clip with a humanoid pose, SPS set the tracking of the body parts used by those actions again on a timer, which undid what the avatar's own animations had set for the same parts. SPS now changes tracking only when such an action starts or stops.
+
+  SPS が、アバター自身のトラッキングの切り替えを数秒ごとに元へ戻してしまう問題を修正しました。**Disable Blinking**・**Disable Visemes**、または体の動き（Humanoid のポーズ）を含むアニメーションクリップを使う SPS のアクションがあるアバターでは、それらのアクションが使う部位のトラッキングを SPS が一定時間ごとに設定し直しており、アバター自身のアニメーションが同じ部位に行った切り替えが打ち消されていました。SPS がトラッキングを切り替えるのは、アクションの開始時と終了時だけになりました。
+- Fixed changes that other tools make to a plug's material during the build not reaching the plug. SPS puts patched copies of the materials on the plug, and tools that run later in the build (Modular Avatar Material Swap, and NDMF tools that rewrite materials) could not tell which material a copy was made from. SPS now records this in NDMF, so those tools find the copies. The copies SPS makes on other renderers are recorded as well.
+
+  他のツールがビルド中に Plug のマテリアルへ加える変更が、Plug に届かない問題を修正しました。SPS は Plug のマテリアルをパッチ済みの複製に差し替えますが、ビルドの後の段階で動くツール（Modular Avatar の Material Swap や、マテリアルを書き換える NDMF ツール）からは、複製がどのマテリアルから作られたものか分かりませんでした。SPS がこの対応を NDMF に記録するようにしたので、これらのツールが複製を見つけられます。SPS が Plug 以外のレンダラーに作る複製も、同じように記録します。
+- Fixed an SPS Plug not deforming when a Modular Avatar Material Setter or Material Swap that has no condition puts a material on it.
+
+  条件の無い（常に適用される）Modular Avatar の Material Setter / Material Swap が SPS Plug にマテリアルを載せると、Plug が変形しなくなる問題を修正しました。
+- Fixed the avatar being left broken in Play mode when the SPS build stops with an error. The avatar lost the humanoid setup of its Animator, so locomotion and hand gestures did not play, and the half-built SPS parts were left on it. The avatar now stays as it was and nothing of SPS is added to it. The error is shown in NDMF Console as before.
+
+  SPS のビルドがエラーで止まったとき、Play モードのアバターが壊れた状態で残る問題を修正しました。Animator の Humanoid の設定が外れたままになって歩行などの移動のアニメーションとハンドジェスチャーが再生されず、作りかけの SPS の部品もアバターに残っていました。アバターは元のまま保たれ、SPS の部品は何も追加されなくなりました。エラーはこれまでどおり NDMF Console に表示されます。
+- SPS runs before Modular Avatar, and it treated a plug or socket by where it sat before Modular Avatar moved it. The following now go by where it ends up.
+  - An SPS Plug that Bone Proxy or Replace Object attaches to a bone of another mesh, such as a plug object placed outside the armature and attached to a bone of the body, now finds that mesh and limits itself to the part that follows that bone. Before, the build failed because no mesh was found, and when the mesh was set by hand, the whole mesh was treated as the plug. The inspector and the scene gizmo find the mesh the same way.
+  - The length and radius of such a plug are measured at the position and rotation that Bone Proxy gives it, not where it sits in the scene.
+  - A socket or plug that is moved under the head keeps its size in the wearer's own view, where VRChat shrinks the head, like one placed under the head from the start.
+  - A socket or plug that is moved into a PhysBone chain is kept out of that PhysBone, like one placed there from the start, so it no longer sways as a bone of it.
+  - A zero, negative or non-uniform scale above the place a socket or plug is moved to is reported as a build error, like one placed there from the start.
+
+  SPS は Modular Avatar より前に動くため、Plug / Socket を Modular Avatar が移動する前の配置で扱っていました。次の点を、移動した後の配置で扱うようにしました。
+  - Bone Proxy や Replace Object で別のメッシュのボーンへ付ける SPS Plug（アーマチュアの外に置き、体のボーンへ付ける Plug など）が、そのメッシュを見つけ、そのボーンに追従する部分だけを対象にするようになりました。これまでは、メッシュが見つからずビルドがエラーになり、メッシュを手で指定してもメッシュ全体が Plug として扱われていました。インスペクターとシーン上のギズモも、同じようにメッシュを見つけます。
+  - この Plug の長さ・太さを、シーン上の位置ではなく、Bone Proxy が合わせた後の位置と向きで測るようになりました。
+  - 頭の下へ移動する Socket / Plug が、最初から頭の下に置いた場合と同じく、自分の視点（VRChat が頭を縮める視点）でも大きさを保つようになりました。
+  - PhysBone の鎖の中へ移動する Socket / Plug が、最初からそこに置いた場合と同じく、その PhysBone の対象から外れるようになりました。PhysBone の骨として揺れることがなくなります。
+  - 移動先の親に、ゼロ・負・X/Y/Z が一致しないスケールがある場合、最初からそこに置いた場合と同じく、ビルドエラーになるようになりました。
+- Fixed a deforming SPS Plug losing the bounds that SPS widens for it, which keep it drawn while it bends. They were lost when Modular Avatar Mesh Settings set the bounds of the plug's renderer, and they were not used when **Update When Offscreen** was on for that renderer. SPS now applies them after Modular Avatar and turns **Update When Offscreen** off on the plug's renderer, as VRCFury does.
+
+  変形する SPS Plug のために SPS が広げるバウンズ（曲がっている間も描画され続けるようにするもの）が効かなくなる問題を修正しました。Modular Avatar の Mesh Settings が Plug のレンダラーのバウンズを設定している場合は上書きされ、そのレンダラーの **Update When Offscreen** がオンの場合は使われていませんでした。SPS はバウンズを Modular Avatar の後に設定し、VRCFury と同じく Plug のレンダラーの **Update When Offscreen** をオフにするようになりました。
+- Fixed SPS Plugs and SPS Sockets placed outside an avatar not being set up in Play mode on a PC where VRCFury had been turned off for Play mode in VRCFury's own settings. SPS for NDMF has no menu for that setting, so it could not be turned back on. The setting is now ignored.
+
+  以前 VRCFury の設定で「Play モードでは VRCFury を使わない」ようにしたことがある PC で、アバターの外に置いた SPS Plug / SPS Socket が Play モードで組み立てられない問題を修正しました。SPS for NDMF にはこの設定を切り替えるメニューが無く、元に戻せませんでした。この設定を見ないようにしました。
+
+### Added / 追加
+- The build now reports an error when vertices are added to or removed from the mesh of an SPS Plug after SPS has processed it, for example by a Modular Avatar Shape Changer that always deletes part of that mesh. The deformation of such a plug was broken before, without any message.
+
+  SPS Plug のメッシュの頂点が、SPS の処理の後で増減した場合（常にオンの Modular Avatar Shape Changer がそのメッシュの一部を削除する場合など）、ビルドがエラーになるようになりました。これまでは、何も表示されないまま Plug の変形が崩れていました。
+- A warning is now shown in NDMF Console when an SPS Plug or SPS Socket uses the **Disable Hand Controls** or **World Drop** action, including inside a Smooth Loop or Flipbook Builder action. These actions have no effect in SPS for NDMF.
+
+  SPS Plug / SPS Socket が **Disable Hand Controls** または **World Drop** のアクションを使っている場合（Smooth Loop や Flipbook Builder の中にある場合を含む）、NDMF Console に警告が表示されるようになりました。これらのアクションは SPS for NDMF では効きません。
+- A warning is now shown in NDMF Console when an avatar has SPS Plugs or SPS Sockets of VRCFury Stub that nothing converts, for example because SPSNDMF Migrator is not installed. They were ignored before, without any message.
+
+  VRCFury Stub の SPS Plug / SPS Socket が変換されないまま残っている場合（SPSNDMF Migrator が入っていないときなど）、NDMF Console に警告が表示されるようになりました。これまでは、何も表示されないまま無視されていました。
+
 ## [1.1442.0] - 2026-11-14
 ### Changed / 変更
 - Updated the bundled VRCFury source to upstream 1.1442.0, the last version of SPS2.
