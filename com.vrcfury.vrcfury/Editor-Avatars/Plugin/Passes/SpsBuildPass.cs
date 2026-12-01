@@ -30,6 +30,7 @@ namespace VF.Plugin.Passes {
             var avatar = avatarObj.GetComponent<VRCAvatarDescriptor>();
             if (avatar == null) return;
 
+            SpsErrors.ReportStubComponents(avatarObj);
             if (!SpsErrors.CheckDuplicateComponents(avatarObj)) return;
             SpsErrors.ReportUnsupportedActions(avatarObj);
 
