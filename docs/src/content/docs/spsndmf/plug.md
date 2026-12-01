@@ -59,6 +59,14 @@ Plug のマテリアルは、これらの対象から外してください。
 
 Material Setter / Material Swap で Plug に載せるマテリアルにも、通常のシェーダーを使ってください。DPS / TPS のマテリアルを載せると、ビルドがエラーになります。
 
+## メッシュや大きさを変える機能と併用するとき
+
+SPS for NDMF は、Modular Avatar より先に Plug を処理します（[動作するタイミング](/spsndmf/overview/#動作するタイミング)を参照）。そのため、ビルド時に Plug のメッシュや大きさを変える機能とは、次の制約があります。
+
+- **頂点の削除** — Plug に使うメッシュ（体のメッシュを Plug にしている場合はそのメッシュ）から、ビルド時に常に頂点を削除する設定があると、ビルドがエラー（「SPS Plug のメッシュの頂点が、SPS の処理の後で増減しました」）になります。常にオンの Modular Avatar Shape Changer の Delete などが当てはまります。そのままでは変形が崩れるため、頂点を常に削除する設定を外してください。
+- **大きさとブレンドシェイプ** — Modular Avatar の Scale Adjuster で Plug の大きさを変えたり、ビルド時に常に適用されるブレンドシェイプの変更（常にオンの Shape Changer の Set など）で Plug の形を変えたりしても、長さ・太さの自動検出と変形中の形には入りません。変形が始まると、変更前の大きさと形に戻ることがあります。長さ・太さは Detect length from mesh / Detect radius from mesh をオフにして数値で指定すれば合わせられます。形まで合わせたい場合は、変更をあらかじめメッシュに反映しておいてください。
+- **Auto-Rig** — Auto-Rig をオンにした Plug のメッシュが Mesh Renderer の場合、SPS はビルド時にそれを Skinned Mesh Renderer に作り直します。そのため、他のツールでこの Mesh Renderer を直接指定している設定は、効かないことがあります。その設定を使いたい場合は、Auto-Rig をオフにしてください。
+
 ## Depth Animations（深度アニメーション）
 
 Depth Animations は [Socket](/spsndmf/socket/) 側にもある機能で、設定項目・仕組みは共通です。アクションの種類によっては効かないものがあります（[アクションの注意点](/spsndmf/socket/#アクションの注意点)を参照。Post-Bake Actions も同じです）。Plug 側では「この Plug がどこかの Socket にどれくらい近づいているか・挿入されているか」を基準にアニメーションを駆動します。**Enable Depth Animations** をオンにすると、リストに1つ以上の設定を追加できます（複数登録可）。それぞれで次の項目を設定します。

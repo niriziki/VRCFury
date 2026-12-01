@@ -161,7 +161,7 @@ namespace VF.Tests {
 
             Assert.That(errors.Count, Is.EqualTo(1));
             var error = (SimpleError)errors[0].TheError;
-            Assert.That(error.Severity, Is.EqualTo(ErrorSeverity.Error));
+            Assert.That(error.Severity, Is.EqualTo(ErrorSeverity.NonFatal));
             Assert.That(error.TitleKey, Is.EqualTo(SpsErrors.StubComponent));
             Assert.That(error.References.Length, Is.EqualTo(1));
             Assert.That(error.References[0].Object, Is.EqualTo(obj));

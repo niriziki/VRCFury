@@ -209,6 +209,16 @@ namespace VF.Tests {
                 Assert.That(own.Select(c => c.control.goalWeight).OrderBy(w => w),
                     Is.EqualTo(Enumerable.Repeat(0f, actionCount).Concat(Enumerable.Repeat(1f, actionCount))),
                     $"the hand layer in {type} does not turn itself both on and off:\n" + report);
+
+                var handStates = AllBehaviours(layers[handIndex].stateMachine).ToArray();
+                foreach (var (stateName, goal) in new[] { ("FingerPose", 1f), ("FingerPose - Out", 0f) }) {
+                    // A later copy of a name gets a numeric suffix (FingerPose_2).
+                    var perState = handStates.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.state, $"^{stateName}(_\\d+)?$"))
+                        .Select(s => s.behaviours.OfType<VRCAnimatorLayerControl>().Count(c => c.goalWeight == goal))
+                        .ToArray();
+                    Assert.That(perState, Is.EqualTo(Enumerable.Repeat(1, actionCount)),
+                        $"each '{stateName}' state in the hand layer of {type} needs exactly one control with goal {goal}, got [{string.Join(",", perState)}] among states [{string.Join(" | ", handStates.Select(s => s.state))}]:\n" + report);
+                }
             }
 
             var fxHand = controllers[VRCAvatarDescriptor.AnimLayerType.FX].layers.First(l => l.name.Contains("Left Hand"));

@@ -42,3 +42,5 @@ ON にすると、Socket の ON/OFF 状態がワールドを移動しても保�
 ## VRCFury からの移行
 
 VRCFury で「SPS Options」を設定していた場合は、[SPSNDMF Migrator](/migrator/overview/) で SPS Menus に変換できます。VRCFury 側でメニューの場所（例: `身体/SPS`）を指定していた場合、場所の指定は自動では引き継げないため、変換後に上記の手順でオブジェクトを配置してください。
+
+SPS Options を SPS Menus に変換しないままビルドした場合（VRCFury Stub の SPS Options をそのまま使う場合など）は、SPS Options の **SPS Menu Path Override** がメニューの場所になります。ただし、アバターに既にあるフォルダの中には入りません。たとえば `身体/SPS` を指定すると、既存の「身体」とは別に、SPS だけが入った「身体」フォルダがメニュー直下にもう1つできます。既存のフォルダの中に入れたい場合は、SPS Menus を使ってください。

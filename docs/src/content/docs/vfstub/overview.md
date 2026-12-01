@@ -20,6 +20,8 @@ VRCFury と同時にはインストールできません。VRCFury をアンイ�
 
 VRCFury Stub 自体はビルドを行いません。上の4つのコンポーネントは、SPS for NDMF と [SPSNDMF Migrator](/migrator/overview/) の両方を入れると、ビルド時に変換されてアバターに反映されます。それ以外の VRCFury の機能はビルドされません。
 
+SPSNDMF Migrator が無いと、VRCFury Stub の SPS Plug / SPS Socket は処理されず、ビルド時に警告（「VRCFury Stub の SPS コンポーネントは、このままでは処理されません」）が出ます。SPSNDMF Migrator をインストールしてください。
+
 ## 公開 API
 
 VRCFury には、他のツールがコードから SPS Socket を作成・設定するための公開 API（`com.vrcfury.api`）があります。VRCFury Stub はこの API の SPS に関わる部分を同梱しているので、この API で SPS を設定するツールを VRCFury Stub の環境でも使えます。API が有効になるのは、SPS for NDMF と SPSNDMF Migrator の両方が入っているときだけです。ツールの開発者は [公開 API](/developers/public-api/) を参照してください。
