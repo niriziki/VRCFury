@@ -7,12 +7,13 @@ using NUnit.Framework;
 using UnityEngine;
 using VF.Component;
 using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
 
 namespace VF.Tests {
     /// <summary>
     /// Full NDMF build (through Transforming) of sockets that Modular Avatar moves after SPS has
-    /// baked them, verifying that SPS treats them by where they end up, as upstream does by
-    /// running after MA.
+    /// baked them, verifying that SPS treats them by where they end up (head chop, PhysBone
+    /// exclusion), as upstream does by running after MA.
     /// </summary>
     [Category("VRCFury")]
     public class SpsPostMaHierarchyBuildTest {
@@ -94,6 +95,50 @@ namespace VF.Tests {
             AssertNoErrors(Build());
 
             Assert.That(HeadChopTargets(), Has.No.Member(BakeRoot(socket)));
+        }
+
+        private VRCPhysBone AddPhysBoneChain(out Transform middle) {
+            var chain0 = new GameObject("Chain0").transform;
+            chain0.SetParent(Bone(HumanBodyBones.Hips), false);
+            middle = new GameObject("Chain1").transform;
+            middle.SetParent(chain0, false);
+            new GameObject("Chain2").transform.SetParent(middle, false);
+            return chain0.gameObject.AddComponent<VRCPhysBone>();
+        }
+
+        private static bool IsIgnored(VRCPhysBone physBone, Transform obj) {
+            return physBone.ignoreTransforms.Any(t => t != null && obj.IsChildOf(t));
+        }
+
+        [Test]
+        public void SocketMovedIntoPhysBoneIsIgnoredByIt() {
+            var physBone = AddPhysBoneChain(out var middle);
+            var socket = AddProxiedSocket("ProxiedSocket", middle);
+            AssertNoErrors(Build());
+
+            var bakeRoot = BakeRoot(socket);
+            Assert.That(bakeRoot.IsChildOf(middle), "Modular Avatar did not move the socket");
+            Assert.That(IsIgnored(physBone, bakeRoot),
+                "the PhysBone the socket was moved into does not ignore its bake root");
+            Assert.That(IsIgnored(physBone, socket.transform),
+                "the PhysBone the socket was moved into does not ignore the socket");
+        }
+
+        [Test]
+        public void SocketWithRenderersMovedIntoPhysBoneKeepsItself() {
+            var physBone = AddPhysBoneChain(out var middle);
+            var socket = AddProxiedSocket("ProxiedSocket", middle);
+            foreach (var name in new[] { "Mesh0", "Mesh1" }) {
+                var mesh = new GameObject(name);
+                mesh.transform.SetParent(socket.transform, false);
+                mesh.AddComponent<MeshRenderer>();
+            }
+            AssertNoErrors(Build());
+
+            Assert.That(IsIgnored(physBone, socket.transform), Is.False,
+                "a socket that carries renderers was removed from the PhysBone");
+            Assert.That(IsIgnored(physBone, BakeRoot(socket)),
+                "the PhysBone the socket was moved into does not ignore its bake root");
         }
     }
 }

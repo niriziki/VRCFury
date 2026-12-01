@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.IO;
 using nadena.dev.ndmf;
 using UnityEditor;
+using UnityEngine;
 using VF.Builder;
 using VF.Component;
 using VF.Service;
@@ -78,6 +80,8 @@ namespace VF.Plugin.Passes {
             spsCtx.Injector = injector;
             spsCtx.AvatarOutput = output;
 
+            var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
+
             // Run VRCFury's full build pipeline
             try {
                 VRCFuryBuilder.RunForNdmf(avatarVf, injector);
@@ -92,6 +96,7 @@ namespace VF.Plugin.Passes {
             }
 
             SpsMaterialOriginService.RegisterCopies(avatarObj);
+            SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
         }
     }
 }
