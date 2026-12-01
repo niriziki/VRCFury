@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using nadena.dev.ndmf;
+using UnityEngine;
 using VF.Builder.Haptics;
 
 namespace VF.Plugin.Passes {
@@ -23,6 +25,15 @@ namespace VF.Plugin.Passes {
                     } catch (Exception e) {
                         ErrorReport.ReportException(e);
                     }
+                }
+            }
+
+            foreach (var (renderer, bakeRoot, localLength) in spsCtx.DeformedRenderers) {
+                if (renderer == null || bakeRoot == null) continue;
+                SpsConfigurer.ExtendBoundsForSps(renderer, bakeRoot, localLength * bakeRoot.transform.lossyScale.x);
+                if (renderer is SkinnedMeshRenderer skin
+                    && !skin.sharedMaterials.Any(mat => DpsConfigurer.IsDps(mat) || TpsConfigurer.IsTps(mat))) {
+                    skin.updateWhenOffscreen = false;
                 }
             }
 

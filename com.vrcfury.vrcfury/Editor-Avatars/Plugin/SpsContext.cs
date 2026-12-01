@@ -23,5 +23,11 @@ namespace VF.Plugin {
         /// captured before the build because it destroys the components.
         /// </summary>
         public IReadOnlyList<(GameObject owner, string type)> ScaleCheckedOwners { get; set; }
+
+        /// <summary>
+        /// Renderers of plugs that SPS deforms, with the bake root they were baked against, the
+        /// plug length in the bake root's local space.
+        /// </summary>
+        public IReadOnlyList<(Renderer renderer, GameObject bakeRoot, float localLength)> DeformedRenderers { get; set; }
     }
 }

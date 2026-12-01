@@ -18,6 +18,8 @@ namespace VF.Tests {
     [Category("VRCFury")]
     public class SpsPostMaHierarchyBuildTest {
         private GameObject avatar;
+        private Mesh plugMesh;
+        private Material plugMat;
 
         [SetUp]
         public void SetUp() {
@@ -29,6 +31,31 @@ namespace VF.Tests {
         public void TearDown() {
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
             if (avatar != null) Object.DestroyImmediate(avatar);
+            if (plugMesh != null) Object.DestroyImmediate(plugMesh, true);
+            if (plugMat != null) Object.DestroyImmediate(plugMat, true);
+        }
+
+        private SkinnedMeshRenderer AddPlug(bool withShape = false) {
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            plugMesh = Object.Instantiate(tmp.GetComponent<MeshFilter>().sharedMesh);
+            Object.DestroyImmediate(tmp);
+            if (withShape) {
+                var delta = plugMesh.vertices
+                    .Select(v => v.y > 0.5f ? new Vector3(0.5f, 0, 0) : Vector3.zero)
+                    .ToArray();
+                plugMesh.AddBlendShapeFrame("Cut", 100, delta, null, null);
+            }
+            plugMat = new Material(Shader.Find("Standard")) { name = "PlugMaterial" };
+
+            var obj = new GameObject("TestPlug");
+            obj.transform.SetParent(avatar.transform, false);
+            obj.transform.localPosition = new Vector3(0, 1f, 0.2f);
+            obj.transform.localScale = new Vector3(0.05f, 0.05f, 0.05f);
+            var renderer = obj.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = plugMesh;
+            renderer.sharedMaterials = new[] { plugMat };
+            obj.AddComponent<VRCFuryHapticPlug>();
+            return renderer;
         }
 
         private Transform Bone(HumanBodyBones bone) {
@@ -76,6 +103,33 @@ namespace VF.Tests {
                 .Select(b => b.transform)
                 .Where(t => t != null)
                 .ToArray();
+        }
+
+        [Test]
+        public void PlugRendererDoesNotUpdateWhenOffscreen() {
+            var renderer = AddPlug();
+            renderer.updateWhenOffscreen = true;
+            AssertNoErrors(Build());
+
+            Assert.That(renderer.updateWhenOffscreen, Is.False,
+                "Unity ignores the bounds SPS extends while Update When Offscreen is on");
+        }
+
+        [Test]
+        public void MeshSettingsDoNotCutOffThePlugBounds() {
+            var renderer = AddPlug();
+            var settings = renderer.gameObject.AddComponent<ModularAvatarMeshSettings>();
+            settings.InheritBounds = ModularAvatarMeshSettings.InheritMode.Set;
+            settings.RootBone = new AvatarObjectReference();
+            settings.RootBone.Set(Bone(HumanBodyBones.Hips).gameObject);
+            settings.Bounds = new Bounds(new Vector3(5, 5, 5), Vector3.one * 0.1f);
+            AssertNoErrors(Build());
+
+            var bakeRoot = renderer.transform.Find("BakedSpsPlug");
+            Assert.That(bakeRoot, Is.Not.Null, "the plug was not baked");
+            var origin = renderer.rootBone.InverseTransformPoint(bakeRoot.position);
+            Assert.That(renderer.localBounds.Contains(origin),
+                $"the plug's origin {origin} is outside the bounds {renderer.localBounds} Modular Avatar set");
         }
 
         [Test]

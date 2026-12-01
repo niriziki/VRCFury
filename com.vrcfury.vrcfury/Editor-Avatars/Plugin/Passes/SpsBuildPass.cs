@@ -1,11 +1,14 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using nadena.dev.ndmf;
 using UnityEditor;
 using UnityEngine;
 using VF.Builder;
 using VF.Component;
+using VF.Injector;
+using VF.Inspector;
 using VF.Service;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
@@ -105,6 +108,27 @@ namespace VF.Plugin.Passes {
 
             SpsMaterialOriginService.RegisterCopies(avatarObj);
             SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
+            spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
+        }
+
+        private static readonly FieldInfo bakeResultsField = typeof(BakeHapticPlugsService)
+            .GetField("bakeResults", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private static List<(Renderer, GameObject, float)> CaptureDeformedRenderers(VRCFuryInjector injector) {
+            if (bakeResultsField == null) {
+                throw new System.Exception("BakeHapticPlugsService.bakeResults was not found");
+            }
+            var service = injector.GetService<BakeHapticPlugsService>();
+            var bakeResults = (IDictionary<VRCFuryHapticPlug, VRCFuryHapticPlugEditor.BakeResult>)bakeResultsField.GetValue(service);
+            var result = new List<(Renderer, GameObject, float)>();
+            foreach (var rewrite in service.GetSpsRewrites()) {
+                var bakeRoot = rewrite.bakeRoot;
+                var skin = rewrite.skin;
+                if (skin == null || bakeRoot == null) continue;
+                var worldLength = bakeResults.Values.First(r => r.bakeRoot == bakeRoot).worldLength;
+                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x));
+            }
+            return result;
         }
     }
 }
