@@ -26,7 +26,11 @@ namespace VF.Plugin {
             foreach (var controller in all) {
                 var typeName = VRCFEnumUtils.GetName(controller.GetType());
                 foreach (var layer in controller.GetLayers()) {
-                    foreach (var (key, container) in Containers(layer)) {
+                    var sources = Containers(layer).ToArray();
+                    for (var i = 0; i < sources.Length; i++) {
+                        var (key, container) = sources[i];
+                        // The copy keeps the order of the original, so the k-th state with a name is the k-th of the copy.
+                        var occurrence = sources.Take(i).Count(s => s.key.Equals(key));
                         foreach (var behaviour in container.ToArray()) {
                             var control = behaviour.Read<VRCAnimatorLayerControl>();
                             if (control == null) continue;
@@ -35,30 +39,38 @@ namespace VF.Plugin {
                             var targetLayer = all
                                 .FirstOrDefault(c => VRCFEnumUtils.GetName(c.GetType()) == targetName)
                                 ?.GetLayer(control.layer);
-                            var matches = targetLayer == null
-                                ? Array.Empty<VFBehaviourContainer>()
-                                : Containers(targetLayer).Where(t => t.key.Equals(key)).Select(t => t.container).ToArray();
-                            if (matches.Length != 1) {
+                            var match = targetLayer == null
+                                ? null
+                                : Containers(targetLayer).Where(t => t.key.Equals(key)).Select(t => t.container).ElementAtOrDefault(occurrence);
+                            if (match == null) {
                                 throw new Exception(
                                     $"{layer.prettyName} controls {targetName} layer {control.layer}, which has no state matching `{key.state ?? key.path}`");
                             }
                             container.Remove(behaviour);
-                            matches[0].Add(behaviour);
+                            match.Add(behaviour);
                         }
                     }
                 }
             }
         }
 
+        private static IEnumerable<VFStateMachine> DirectChildren(VFStateMachine stateMachine) {
+            var descendants = stateMachine.GetAllStateMachines().Skip(1).ToList();
+            var nested = new HashSet<VFStateMachine>(descendants.SelectMany(d => d.GetAllStateMachines().Skip(1)));
+            return descendants.Where(d => !nested.Contains(d));
+        }
+
+        private static void AssignPaths(VFStateMachine stateMachine, string path, Dictionary<VFStateMachine, string> paths) {
+            paths[stateMachine] = path;
+            foreach (var child in DirectChildren(stateMachine)) {
+                AssignPaths(child, path + "/" + child.name, paths);
+            }
+        }
+
         private static IEnumerable<((string path, string state) key, VFBehaviourContainer container)> Containers(VFLayer layer) {
             var paths = new Dictionary<VFStateMachine, string>();
-            foreach (var stateMachine in layer.allStateMachines) {
-                if (!paths.ContainsKey(stateMachine)) paths[stateMachine] = "";
-                // Visited parent first, so the last write for each child comes from its own parent.
-                foreach (var child in stateMachine.GetAllStateMachines().Skip(1)) {
-                    paths[child] = paths[stateMachine] + "/" + child.name;
-                }
-            }
+            var root = layer.allStateMachines.FirstOrDefault();
+            if (root != null) AssignPaths(root, "", paths);
             foreach (var stateMachine in layer.allStateMachines) {
                 yield return ((paths[stateMachine], null), stateMachine.behaviours);
                 foreach (var state in stateMachine.states) {
