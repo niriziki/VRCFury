@@ -1,3 +1,4 @@
+using System.Linq;
 using nadena.dev.ndmf;
 using NUnit.Framework;
 using UnityEngine;
@@ -147,6 +148,66 @@ namespace VF.Tests {
             socket.activeActions = new State { actions = { new DisableGesturesAction(), new DisableGesturesAction() } };
 
             AssertUnsupportedActionWarning(socket.gameObject, "Disable Hand Controls");
+        }
+
+        [Test]
+        public void StubSocketIsReported() {
+            var stubSocket = FindStubSocketType();
+            if (stubSocket == null) Assert.Ignore("VRCFury Stub is not installed");
+            var obj = NewChild("stubSocket");
+            obj.AddComponent(stubSocket);
+
+            var errors = ErrorReport.CaptureErrors(() => SpsErrors.ReportStubComponents(avatar));
+
+            Assert.That(errors.Count, Is.EqualTo(1));
+            var error = (SimpleError)errors[0].TheError;
+            Assert.That(error.Severity, Is.EqualTo(ErrorSeverity.Error));
+            Assert.That(error.TitleKey, Is.EqualTo(SpsErrors.StubComponent));
+            Assert.That(error.References.Length, Is.EqualTo(1));
+            Assert.That(error.References[0].Object, Is.EqualTo(obj));
+        }
+
+        [Test]
+        public void SpsNdmfSocketIsNotReportedAsStub() {
+            NewChild("socket").AddComponent<VRCFuryHapticSocket>();
+
+            var errors = ErrorReport.CaptureErrors(() => SpsErrors.ReportStubComponents(avatar));
+
+            Assert.That(errors, Is.Empty);
+        }
+
+        [Test]
+        public void StubSocketBesideSpsNdmfSocketIsNotReported() {
+            var stubSocket = FindStubSocketType();
+            if (stubSocket == null) Assert.Ignore("VRCFury Stub is not installed");
+            var obj = NewChild("socket");
+            obj.AddComponent(stubSocket);
+            obj.AddComponent<VRCFuryHapticSocket>();
+
+            var errors = ErrorReport.CaptureErrors(() => SpsErrors.ReportStubComponents(avatar));
+
+            Assert.That(errors, Is.Empty);
+        }
+
+        [Test]
+        public void StubSocketBesideSpsNdmfPlugIsReported() {
+            var stubSocket = FindStubSocketType();
+            if (stubSocket == null) Assert.Ignore("VRCFury Stub is not installed");
+            var obj = NewChild("object");
+            obj.AddComponent(stubSocket);
+            obj.AddComponent<VRCFuryHapticPlug>();
+
+            var errors = ErrorReport.CaptureErrors(() => SpsErrors.ReportStubComponents(avatar));
+
+            Assert.That(errors.Count, Is.EqualTo(1));
+        }
+
+        private static System.Type FindStubSocketType() {
+            return System.AppDomain.CurrentDomain.GetAssemblies()
+                .Where(a => !a.IsDynamic
+                    && UnityEditor.PackageManager.PackageInfo.FindForAssembly(a)?.name == "net.nrzk.vfstub")
+                .SelectMany(a => a.GetTypes())
+                .FirstOrDefault(t => t.Name == "VRCFuryHapticSocket");
         }
 
         private void AssertUnsupportedActionWarning(GameObject owner, string actionName) {

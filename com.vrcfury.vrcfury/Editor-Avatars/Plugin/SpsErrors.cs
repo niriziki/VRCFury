@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using nadena.dev.ndmf;
 using nadena.dev.ndmf.localization;
+using UnityEditor.PackageManager;
 using UnityEngine;
 using VF.Component;
 using VF.Model;
@@ -19,6 +21,7 @@ namespace VF.Plugin {
         private const string SyncedAap = "spsndmf.syncedAap";
         private const string UnsupportedAction = "spsndmf.unsupportedAction";
         internal const string PlugVertexCountChanged = "spsndmf.plugVertexCountChanged";
+        internal const string StubComponent = "spsndmf.stubComponent";
 
         private static readonly Dictionary<string, string> English = new Dictionary<string, string> {
             { DuplicateComponent, "A GameObject has {2} \"{0}\" components" },
@@ -33,6 +36,9 @@ namespace VF.Plugin {
             { PlugVertexCountChanged, "The mesh of an SPS Plug lost or gained vertices after SPS processed it" },
             { PlugVertexCountChanged + ":description", "The plug will deform incorrectly. This happens when something removes vertices from the mesh at build time, such as a Modular Avatar Shape Changer set to Delete that is always on." },
             { PlugVertexCountChanged + ":hint", "Remove the setting that always deletes vertices from the mesh below." },
+            { StubComponent, "VRCFury Stub components are not processed as they are" },
+            { StubComponent + ":description", "To use VRCFury Stub components with SPS for NDMF, SPSNDMF Migrator is required." },
+            { StubComponent + ":hint", "Install SPSNDMF Migrator." },
         };
 
         private static readonly Dictionary<string, string> Japanese = new Dictionary<string, string> {
@@ -48,6 +54,9 @@ namespace VF.Plugin {
             { PlugVertexCountChanged, "SPS Plug のメッシュの頂点が、SPS の処理の後で増減しました" },
             { PlugVertexCountChanged + ":description", "このままでは Plug の変形が崩れます。ビルド時にメッシュから頂点を削除する設定(常時オンの Modular Avatar Shape Changer の Delete など)があると起こります。" },
             { PlugVertexCountChanged + ":hint", "下のメッシュから頂点を常時削除する設定を外してください。" },
+            { StubComponent, "VRCFury Stub の SPS コンポーネントは、このままでは処理されません" },
+            { StubComponent + ":description", "VRCFury Stub のコンポーネントを SPS for NDMF で使うには、SPSNDMF Migrator が必要です。" },
+            { StubComponent + ":hint", "SPSNDMF Migrator をインストールしてください。" },
         };
 
         private static readonly Localizer localizer = new Localizer(
@@ -57,6 +66,28 @@ namespace VF.Plugin {
                 ("ja", key => Japanese.TryGetValue(key, out var v) ? v : null),
             }
         );
+
+        /// <summary>
+        /// The Stub's Plug and Socket are separate types from SPS for NDMF's, so only the
+        /// SPSNDMF Migrator converts them. Without it they would be silently ignored.
+        /// </summary>
+        public static void ReportStubComponents(GameObject avatarObject) {
+            var isStubAssembly = new Dictionary<Assembly, bool>();
+            foreach (var component in avatarObject.GetComponentsInChildren<MonoBehaviour>(true)) {
+                if (component == null) continue;
+                var type = component.GetType();
+                if (type.Name != "VRCFuryHapticPlug" && type.Name != "VRCFuryHapticSocket") continue;
+                if (!isStubAssembly.TryGetValue(type.Assembly, out var isStub)) {
+                    isStub = PackageInfo.FindForAssembly(type.Assembly)?.name == "net.nrzk.vfstub";
+                    isStubAssembly[type.Assembly] = isStub;
+                }
+                if (!isStub) continue;
+                // The Migrator leaves a Stub component alone when its SPS for NDMF counterpart is already on the object.
+                var counterpart = type.Name == "VRCFuryHapticPlug" ? typeof(VRCFuryHapticPlug) : typeof(VRCFuryHapticSocket);
+                if (component.GetComponent(counterpart) != null) continue;
+                ErrorReport.ReportError(localizer, ErrorSeverity.Error, StubComponent, component.gameObject);
+            }
+        }
 
         public static void ReportSyncedAap(string paramName) {
             ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, SyncedAap, paramName);

@@ -91,12 +91,19 @@ namespace VF.Tests {
         }
 
         private void AddSocketWithFingerPoseClip() {
+            AddSocketWithClip("TestSocket", NewFingerPoseClip());
+        }
+
+        private AnimationClip NewFingerPoseClip() {
             var clip = new AnimationClip { name = "FingerPose" };
             clip.SetCurve("", typeof(Animator), "LeftHand.Index.1 Stretched", AnimationCurve.Constant(0, 1, -1));
             clip.SetCurve("Toggled", typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, 1));
             created.Add(clip);
+            return clip;
+        }
 
-            var socketObj = new GameObject("TestSocket");
+        private void AddSocketWithClip(string name, AnimationClip clip) {
+            var socketObj = new GameObject(name);
             socketObj.transform.SetParent(avatar.transform, false);
             socketObj.transform.localPosition = new Vector3(0, 1f, 0.2f);
             socketObj.AddComponent<VRCFuryHapticSocket>().activeActions = new State {
@@ -163,6 +170,20 @@ namespace VF.Tests {
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             GiveAvatarControllers();
             AddSocketWithFingerPoseClip();
+            AssertLayerControls(1);
+        }
+
+        [Test]
+        public void TwoActionsPlayingTheSameClipEachGetTheirOwnControls() {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            GiveAvatarControllers();
+            var clip = NewFingerPoseClip();
+            AddSocketWithClip("TestSocket1", clip);
+            AddSocketWithClip("TestSocket2", clip);
+            AssertLayerControls(2);
+        }
+
+        private void AssertLayerControls(int actionCount) {
             var controllers = Build();
             var report = Describe(controllers);
 
@@ -185,7 +206,8 @@ namespace VF.Tests {
                 var own = controls.Where(c => c.from == type && c.fromLayer == handIndex).ToArray();
                 Assert.That(own.Select(c => c.control.layer).Distinct(), Is.EqualTo(new[] { handIndex }),
                     $"the hand layer in {type} does not switch its own weight:\n" + report);
-                Assert.That(own.Select(c => c.control.goalWeight).OrderBy(w => w), Is.EqualTo(new[] { 0f, 1f }),
+                Assert.That(own.Select(c => c.control.goalWeight).OrderBy(w => w),
+                    Is.EqualTo(Enumerable.Repeat(0f, actionCount).Concat(Enumerable.Repeat(1f, actionCount))),
                     $"the hand layer in {type} does not turn itself both on and off:\n" + report);
             }
 
@@ -204,6 +226,7 @@ namespace VF.Tests {
                 .ToArray();
             Assert.That(conditions, Is.Not.Empty, "the FX copy of the hand layer has no transitions:\n" + report);
             Assert.That(conditions.Except(fxParams), Is.Empty,
-                "the FX copy of the hand layer waits on a parameter FX does not have:\n" + report);        }
+                "the FX copy of the hand layer waits on a parameter FX does not have:\n" + report);
+        }
     }
 }
