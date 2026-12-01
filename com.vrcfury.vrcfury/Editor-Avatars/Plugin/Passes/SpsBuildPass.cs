@@ -94,6 +94,10 @@ namespace VF.Plugin.Passes {
                     .ToList();
             }
 
+            // Modular Avatar moves these later, and the plug has to be measured where it ends up.
+            MaHierarchyResolver.AlignToBoneProxyTargets(avatarVf,
+                avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true).Select(plug => plug.owner()));
+
             var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
 
             // Run VRCFury's full build pipeline
