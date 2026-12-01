@@ -6,7 +6,7 @@ namespace VF.Menu {
         private const string EditorPref = "com.vrcfury.playMode";
 
         public static bool Get() {
-            return EditorPrefs.GetBool(EditorPref, true);
+            return true; // SPS-NDMF: no menu toggles this, so the value upstream VRCFury left in EditorPrefs is not applied
         }
 
         // SPS-NDMF: removed menu registration (non-SPS utility)
