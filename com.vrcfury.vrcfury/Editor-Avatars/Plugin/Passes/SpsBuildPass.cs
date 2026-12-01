@@ -3,6 +3,7 @@ using nadena.dev.ndmf;
 using UnityEditor;
 using VF.Builder;
 using VF.Component;
+using VF.Service;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 
@@ -78,7 +79,19 @@ namespace VF.Plugin.Passes {
             spsCtx.AvatarOutput = output;
 
             // Run VRCFury's full build pipeline
-            VRCFuryBuilder.RunForNdmf(avatarVf, injector);
+            try {
+                VRCFuryBuilder.RunForNdmf(avatarVf, injector);
+            } catch {
+                // A half-built result must not reach SpsOutputPass or the passes after Modular Avatar.
+                spsCtx.Injector = null;
+                spsCtx.AvatarOutput = null;
+                throw;
+            } finally {
+                // The build nulls every Animator's humanoid Avatar and only restores it at its end.
+                injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
+            }
+
+            SpsMaterialOriginService.RegisterCopies(avatarObj);
         }
     }
 }

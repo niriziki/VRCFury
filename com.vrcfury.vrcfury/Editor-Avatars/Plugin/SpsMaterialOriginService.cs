@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using nadena.dev.ndmf;
 using UnityEngine;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Service;
+using VF.Utils;
 
 namespace VF.Plugin {
     /**
@@ -12,7 +14,9 @@ namespace VF.Plugin {
      * that swap them. Other NDMF plugins find the materials they were configured for through
      * NDMF's ObjectRegistry, so every copy is recorded there as a replacement of the material
      * it was made from. SpsExternalAnimationRewritePass goes through the same configureMaterial,
-     * which covers the copies it makes after Modular Avatar as well.
+     * which covers the copies it makes after Modular Avatar as well. Copies that upstream puts on
+     * other renderers (such as for post-bake actions) do not go through it, so RegisterCopies
+     * reads them from upstream's clone records once the build is done.
      */
     [VFService]
     internal class SpsMaterialOriginService {
@@ -24,6 +28,28 @@ namespace VF.Plugin {
         public void Apply() {
             foreach (var rewrite in bakeHapticPlugsService.GetSpsRewrites()) {
                 rewrite.configureMaterial = Wrap(rewrite.configureMaterial);
+            }
+        }
+
+        private static readonly FieldInfo cloneOriginalsField = typeof(VrcfObjectCloner)
+            .GetField("cloneOriginals", BindingFlags.NonPublic | BindingFlags.Static);
+
+        internal static void RegisterCopies(GameObject avatarObject) {
+            if (cloneOriginalsField == null) {
+                throw new Exception("VrcfObjectCloner.cloneOriginals was not found");
+            }
+            var cloneOriginals = (Dictionary<UnityEngine.Object, UnityEngine.Object>)cloneOriginalsField.GetValue(null);
+
+            void Register(UnityEngine.Object copy) {
+                if (!cloneOriginals.TryGetValue(copy, out var original) || original == null) return;
+                Register(original);
+                ObjectRegistry.TryRegisterReplacedObject(ObjectRegistry.GetReference(original), copy);
+            }
+
+            foreach (var renderer in avatarObject.GetComponentsInChildren<Renderer>(true)) {
+                foreach (var mat in renderer.sharedMaterials) {
+                    if (mat != null) Register(mat);
+                }
             }
         }
 
