@@ -315,6 +315,7 @@ namespace VfStubTests {
             "VF.Inspector.VRCFuryHapticPlaySocketEditor.Init",
             "VF.Menu.ConstrainedProportionsMenuItem.Init",
             "VF.Utils.ClosestBoneUtils.Init",
+            "VF.Utils.MaHierarchyResolver.Init",
             "VF.Utils.CollapseUtils.Init",
             "VF.Utils.Controller.VFLayer.ClearCreatedStates",
             "VF.Utils.DirtyUtils.MakeMarkDirtyAvailableToRuntime",

@@ -5,6 +5,8 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VF.Component;
+using VF.Service;
+using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
 
@@ -75,12 +77,14 @@ namespace VF.Plugin.Passes {
             // Controllers → MA Merge Animator
             foreach (var kvp in output.Controllers) {
                 if (kvp.Value is AnimatorController ac) {
-                    PreserveFirstLayerWeight(ac);
-                    var merge = outputObj.AddComponent<ModularAvatarMergeAnimator>();
-                    merge.animator = ac;
-                    merge.layerType = kvp.Key;
-                    merge.pathMode = MergeAnimatorPathMode.Absolute;
-                    merge.matchAvatarWriteDefaults = true;
+                    var defaults = kvp.Key == VRCAvatarDescriptor.AnimLayerType.FX
+                        ? SplitDefaultsLayer(spsCtx, output.Controllers.Values, ac)
+                        : null;
+                    PreserveFirstLayerWeight(output.Controllers.Values, kvp.Key, ac);
+                    AddMergeAnimator(outputObj, ac, kvp.Key, 0);
+                    if (defaults != null) {
+                        AddMergeAnimator(outputObj, defaults, kvp.Key, int.MinValue);
+                    }
                 }
             }
 
@@ -128,6 +132,42 @@ namespace VF.Plugin.Passes {
             RemoveConsumedComponents(avatarObj);
         }
 
+        private static void AddMergeAnimator(
+            GameObject outputObj, AnimatorController controller,
+            VRCAvatarDescriptor.AnimLayerType type, int layerPriority) {
+            var merge = outputObj.AddComponent<ModularAvatarMergeAnimator>();
+            merge.animator = controller;
+            merge.layerType = type;
+            merge.layerPriority = layerPriority;
+            merge.pathMode = MergeAnimatorPathMode.Absolute;
+            merge.matchAvatarWriteDefaults = true;
+        }
+
+        /**
+         * Upstream keeps the layer holding the recorded defaults at the bottom of the avatar's FX, so
+         * the avatar's own layers animating the same properties still win over it. Merged with the
+         * rest of SPS it would land above them, so it goes into a controller of its own that Modular
+         * Avatar puts below them.
+         */
+        private static AnimatorController SplitDefaultsLayer(
+            SpsContext spsCtx, IEnumerable<RuntimeAnimatorController> allControllers, AnimatorController controller) {
+            var defaultsLayer = spsCtx.Injector?.GetService<FixWriteDefaultsService>()?.GetDefaultLayer();
+            if (defaultsLayer == null || !defaultsLayer.TryGetLayerId(out var index)) return null;
+
+            var layers = controller.layers;
+            var defaults = new AnimatorController {
+                name = controller.name,
+                parameters = controller.parameters,
+                layers = new[] { layers[index] }
+            };
+            if (UnityEditor.AssetDatabase.Contains(controller)) {
+                UnityEditor.AssetDatabase.AddObjectToAsset(defaults, controller);
+            }
+            controller.layers = layers.Where((_, i) => i != index).ToArray();
+            ShiftLayerControls(allControllers, VRCAvatarDescriptor.AnimLayerType.FX, index + 1, -1);
+            return defaults;
+        }
+
         /**
          * Modular Avatar forces the weight of the merged controller's first layer to 1, because in a
          * standalone controller unity ignores layer 0's serialized weight. VRCFury builds controllers
@@ -135,7 +175,9 @@ namespace VF.Plugin.Passes {
          * 0 (which CleanupEmptyLayersService does for any layer without a real clip). Prepend an empty
          * layer so the weights VRCFury chose survive the merge.
          */
-        private static void PreserveFirstLayerWeight(AnimatorController controller) {
+        private static void PreserveFirstLayerWeight(
+            IEnumerable<RuntimeAnimatorController> allControllers, VRCAvatarDescriptor.AnimLayerType type,
+            AnimatorController controller) {
             var layers = controller.layers;
             if (layers.Length == 0 || layers[0].defaultWeight == 1) return;
 
@@ -154,6 +196,31 @@ namespace VF.Plugin.Passes {
                     stateMachine = stateMachine
                 }
             }.Concat(layers).ToArray();
+            ShiftLayerControls(allControllers, type, 0, 1);
+        }
+
+        /**
+         * Layer controls name their target by index, and nothing else follows a layer that SPS adds
+         * or removes here.
+         */
+        internal static void ShiftLayerControls(
+            IEnumerable<RuntimeAnimatorController> controllers, VRCAvatarDescriptor.AnimLayerType type,
+            int fromIndex, int delta) {
+            var typeName = VRCFEnumUtils.GetName(type);
+            var controls = controllers.OfType<AnimatorController>()
+                .SelectMany(c => c.layers)
+                .SelectMany(l => AllBehaviours(l.stateMachine))
+                .OfType<VRCAnimatorLayerControl>()
+                .Where(c => VRCFEnumUtils.GetName(c.playable) == typeName && c.layer >= fromIndex);
+            foreach (var control in controls) {
+                control.layer += delta;
+            }
+        }
+
+        private static IEnumerable<StateMachineBehaviour> AllBehaviours(AnimatorStateMachine stateMachine) {
+            return stateMachine.behaviours
+                .Concat(stateMachine.states.SelectMany(s => s.state.behaviours))
+                .Concat(stateMachine.stateMachines.SelectMany(s => AllBehaviours(s.stateMachine)));
         }
 
         /**

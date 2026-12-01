@@ -1,17 +1,17 @@
 using System.Collections.Generic;
 using JetBrains.Annotations;
 using nadena.dev.modular_avatar.core;
-using UnityEditor;
 using VF.Builder.Haptics;
 
 namespace VF.Utils {
     /**
      * Modular Avatar のコンポーネント（Bone Proxy / Replace Object / Merge Armature）によって
      * ビルド時に移動されるオブジェクトについて、移動後に実質の親系譜となる位置を返す。
-     * SPSはMAより前に実行されるため、closest-bone判定はこれで移動先を先読みする必要がある。
+     * SPSはMAより前に実行されるため、closest-bone判定や、Plug のレンダラー検出・ボーンマスクの親たどりは
+     * これで移動先を先読みする必要がある。
      */
     internal static class MaHierarchyResolver {
-        [InitializeOnLoadMethod]
+        [VFInit]
         private static void Init() {
             PlugHierarchy.getMoveTarget = GetAcyclicMoveTarget;
         }
