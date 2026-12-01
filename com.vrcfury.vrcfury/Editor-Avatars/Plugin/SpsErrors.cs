@@ -18,6 +18,7 @@ namespace VF.Plugin {
         private const string DuplicateComponent = "spsndmf.duplicateComponent";
         private const string SyncedAap = "spsndmf.syncedAap";
         private const string UnsupportedAction = "spsndmf.unsupportedAction";
+        internal const string PlugVertexCountChanged = "spsndmf.plugVertexCountChanged";
 
         private static readonly Dictionary<string, string> English = new Dictionary<string, string> {
             { DuplicateComponent, "A GameObject has {2} \"{0}\" components" },
@@ -29,6 +30,9 @@ namespace VF.Plugin {
             { UnsupportedAction, "The \"{0}\" action has no effect in SPS for NDMF" },
             { UnsupportedAction + ":description", "SPS for NDMF does not support this action, so the avatar is built as if the action were not there." },
             { UnsupportedAction + ":hint", "Remove the action from the object below." },
+            { PlugVertexCountChanged, "The mesh of an SPS Plug lost or gained vertices after SPS processed it" },
+            { PlugVertexCountChanged + ":description", "The plug will deform incorrectly. This happens when something removes vertices from the mesh at build time, such as a Modular Avatar Shape Changer set to Delete that is always on." },
+            { PlugVertexCountChanged + ":hint", "Remove the setting that always deletes vertices from the mesh below." },
         };
 
         private static readonly Dictionary<string, string> Japanese = new Dictionary<string, string> {
@@ -41,6 +45,9 @@ namespace VF.Plugin {
             { UnsupportedAction, "「{0}」アクションは SPS for NDMF では効きません" },
             { UnsupportedAction + ":description", "SPS for NDMF はこのアクションに対応していないため、アバターはこのアクションが無いものとしてビルドされます。" },
             { UnsupportedAction + ":hint", "下のオブジェクトからこのアクションを削除してください。" },
+            { PlugVertexCountChanged, "SPS Plug のメッシュの頂点が、SPS の処理の後で増減しました" },
+            { PlugVertexCountChanged + ":description", "このままでは Plug の変形が崩れます。ビルド時にメッシュから頂点を削除する設定(常時オンの Modular Avatar Shape Changer の Delete など)があると起こります。" },
+            { PlugVertexCountChanged + ":hint", "下のメッシュから頂点を常時削除する設定を外してください。" },
         };
 
         private static readonly Localizer localizer = new Localizer(
@@ -53,6 +60,10 @@ namespace VF.Plugin {
 
         public static void ReportSyncedAap(string paramName) {
             ErrorReport.ReportError(localizer, ErrorSeverity.NonFatal, SyncedAap, paramName);
+        }
+
+        public static void ReportPlugVertexCountChanged(GameObject owner) {
+            ErrorReport.ReportError(localizer, ErrorSeverity.Error, PlugVertexCountChanged, owner);
         }
 
         /// <summary>

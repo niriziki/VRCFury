@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using JetBrains.Annotations;
 using nadena.dev.modular_avatar.core;
+using UnityEditor;
+using VF.Builder.Haptics;
 
 namespace VF.Utils {
     /**
@@ -8,8 +11,31 @@ namespace VF.Utils {
      * SPSはMAより前に実行されるため、closest-bone判定はこれで移動先を先読みする必要がある。
      */
     internal static class MaHierarchyResolver {
+        [InitializeOnLoadMethod]
+        private static void Init() {
+            PlugHierarchy.getMoveTarget = GetAcyclicMoveTarget;
+        }
+
         [CanBeNull]
         public static VFGameObject GetProbableParent(VFGameObject current) {
+            var moveTarget = GetMoveTarget(current);
+            if (moveTarget != null) return moveTarget;
+
+            var mergeArmature = current.GetComponentInSelfOrParent<ModularAvatarMergeArmature>();
+            if (mergeArmature != null) {
+                var mapped = MapMergedBone(mergeArmature, current);
+                if (mapped != null && mapped != current) return mapped;
+            }
+
+            return null;
+        }
+
+        /**
+         * Bone Proxy / Replace Object による移動先。Merge Armature は衣装側の固有ボーンを飛ばして
+         * 本体のボーンへ写すため、親をたどる用途（Plug のレンダラー検出・ボーンマスク）には含めない。
+         */
+        [CanBeNull]
+        private static VFGameObject GetMoveTarget(VFGameObject current) {
             var boneProxy = current.GetComponent<ModularAvatarBoneProxy>();
             if (boneProxy != null) {
                 VFGameObject target = boneProxy.target;
@@ -22,13 +48,18 @@ namespace VF.Utils {
                 if (target != null && target != current) return target;
             }
 
-            var mergeArmature = current.GetComponentInSelfOrParent<ModularAvatarMergeArmature>();
-            if (mergeArmature != null) {
-                var mapped = MapMergedBone(mergeArmature, current);
-                if (mapped != null && mapped != current) return mapped;
-            }
-
             return null;
+        }
+
+        // 移動先からたどると循環する（MA ではエラーになる）場合は移動を無視し、親をたどる側を止まらせる
+        [CanBeNull]
+        private static VFGameObject GetAcyclicMoveTarget(VFGameObject current) {
+            var target = GetMoveTarget(current);
+            var visited = new HashSet<VFGameObject>();
+            for (var walk = target; walk != null; walk = GetMoveTarget(walk) ?? walk.parent) {
+                if (!visited.Add(walk)) return null;
+            }
+            return target;
         }
 
         /**
