@@ -39,12 +39,13 @@ namespace VF.Plugin {
                             var targetLayer = all
                                 .FirstOrDefault(c => VRCFEnumUtils.GetName(c.GetType()) == targetName)
                                 ?.GetLayer(control.layer);
-                            var match = targetLayer == null
-                                ? null
-                                : Containers(targetLayer).Where(t => t.key.Equals(key)).Select(t => t.container).ElementAtOrDefault(occurrence);
-                            if (match == null) {
+                            var candidates = targetLayer == null
+                                ? new List<VFBehaviourContainer>()
+                                : Containers(targetLayer).Where(t => t.key.Equals(key)).Select(t => t.container).ToList();
+                            var match = candidates.ElementAtOrDefault(occurrence);
+                            if (match == null || candidates.Count != sources.Count(s => s.key.Equals(key))) {
                                 throw new Exception(
-                                    $"{layer.prettyName} controls {targetName} layer {control.layer}, which has no state matching `{key.state ?? key.path}`");
+                                    $"{layer.prettyName} controls {targetName} layer {control.layer}, which does not have the same states matching `{key.state ?? key.path}`");
                             }
                             container.Remove(behaviour);
                             match.Add(behaviour);
