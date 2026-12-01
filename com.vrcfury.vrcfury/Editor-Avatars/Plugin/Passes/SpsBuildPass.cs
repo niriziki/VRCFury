@@ -114,19 +114,20 @@ namespace VF.Plugin.Passes {
         private static readonly FieldInfo bakeResultsField = typeof(BakeHapticPlugsService)
             .GetField("bakeResults", BindingFlags.NonPublic | BindingFlags.Instance);
 
-        private static List<(Renderer, GameObject, float)> CaptureDeformedRenderers(VRCFuryInjector injector) {
+        private static List<(Renderer, GameObject, float, int)> CaptureDeformedRenderers(VRCFuryInjector injector) {
             if (bakeResultsField == null) {
                 throw new System.Exception("BakeHapticPlugsService.bakeResults was not found");
             }
             var service = injector.GetService<BakeHapticPlugsService>();
             var bakeResults = (IDictionary<VRCFuryHapticPlug, VRCFuryHapticPlugEditor.BakeResult>)bakeResultsField.GetValue(service);
-            var result = new List<(Renderer, GameObject, float)>();
+            var result = new List<(Renderer, GameObject, float, int)>();
             foreach (var rewrite in service.GetSpsRewrites()) {
                 var bakeRoot = rewrite.bakeRoot;
                 var skin = rewrite.skin;
                 if (skin == null || bakeRoot == null) continue;
                 var worldLength = bakeResults.Values.First(r => r.bakeRoot == bakeRoot).worldLength;
-                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x));
+                var mesh = skin.GetMesh();
+                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x, mesh == null ? 0 : mesh.vertexCount));
             }
             return result;
         }

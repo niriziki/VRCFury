@@ -3,6 +3,7 @@ using System.Linq;
 using nadena.dev.ndmf;
 using UnityEngine;
 using VF.Builder.Haptics;
+using VF.Utils;
 
 namespace VF.Plugin.Passes {
     /// <summary>
@@ -28,8 +29,13 @@ namespace VF.Plugin.Passes {
                 }
             }
 
-            foreach (var (renderer, bakeRoot, localLength) in spsCtx.DeformedRenderers) {
-                if (renderer == null || bakeRoot == null) continue;
+            foreach (var (renderer, bakeRoot, localLength, vertexCount) in spsCtx.DeformedRenderers) {
+                if (renderer == null) continue;
+                var mesh = renderer.GetMesh();
+                if (mesh != null && mesh.vertexCount != vertexCount && vertexCount > 0) {
+                    SpsErrors.ReportPlugVertexCountChanged(renderer.gameObject);
+                }
+                if (bakeRoot == null) continue;
                 SpsConfigurer.ExtendBoundsForSps(renderer, bakeRoot, localLength * bakeRoot.transform.lossyScale.x);
                 if (renderer is SkinnedMeshRenderer skin
                     && !skin.sharedMaterials.Any(mat => DpsConfigurer.IsDps(mat) || TpsConfigurer.IsTps(mat))) {

@@ -133,6 +133,30 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void PlugMeshThatLosesVerticesAfterSpsIsReported() {
+            var renderer = AddPlug(withShape: true);
+            var changer = renderer.gameObject.AddComponent<ModularAvatarShapeChanger>();
+            var shape = new ChangedShape {
+                Object = new AvatarObjectReference(),
+                ShapeName = "Cut",
+                ChangeType = ShapeChangeType.Delete,
+            };
+            shape.Object.Set(renderer.gameObject);
+            changer.Shapes.Add(shape);
+
+            var errors = Build().Where(e => e.TheError.Severity >= ErrorSeverity.Error).ToArray();
+
+            Assert.That(errors.Select(e => e.TheError.ToMessage()), Has.Some.Matches<string>(m => m.Contains("vertices") || m.Contains("頂点")),
+                "vertices Modular Avatar deleted after SPS baked the mesh were not reported");
+        }
+
+        [Test]
+        public void PlugMeshKeepingItsVerticesIsNotReported() {
+            AddPlug(withShape: true);
+            AssertNoErrors(Build());
+        }
+
+        [Test]
         public void SocketMovedUnderHeadGetsHeadChop() {
             var socket = AddProxiedSocket("ProxiedSocket", Bone(HumanBodyBones.Head));
             AssertNoErrors(Build());
