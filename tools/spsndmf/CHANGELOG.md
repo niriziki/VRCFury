@@ -8,6 +8,12 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.2] - 2026-12-08
+### Fixed / 修正
+- Fixed the Unity editor crashing during startup on Linux.
+
+  Linux で Unity エディタが起動中にクラッシュする問題を修正しました。
+
 ## [1.1442.1] - 2026-12-01
 ### Fixed / 修正
 - Fixed locomotion and hand gestures not playing on an avatar that has an SPS Plug with **Enable Deformation** on and two or more SPS Sockets with a menu toggle.
