@@ -28,6 +28,8 @@ namespace VF.Updater {
             return true;
         });
         public static bool ShouldShow() {
+            return false; // SPS-NDMF: no updater menu, and its separator would shift the SPS menu items
+            #pragma warning disable CS0162
             return shouldShow.Value;
         }
 
