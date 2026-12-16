@@ -277,9 +277,10 @@ void ProcessCsFile(string filePath, Dictionary<string, string> guidMap, Transfor
     // AddComponentMenu: "(VRCFury)" only inside string literals
     content = content.Replace("(VRCFury)\"", "(SPSNDMF)\"");
     content = content.Replace("\"VRCFury/", "\"SPSNDMF/");
-    // Editor menu paths under Tools/ or GameObject/ roots
+    // Editor menu paths under Tools/, GameObject/ or Component/ roots
     content = content.Replace("Tools/VRCFury/", "Tools/SPSNDMF/");
     content = content.Replace("GameObject/VRCFury/", "GameObject/SPSNDMF/");
+    content = content.Replace("Component/VRCFury/", "Component/SPSNDMF/");
     // Asset paths into this package
     content = content.Replace("Packages/com.vrcfury.vrcfury/", "Packages/net.nrzk.spsndmf/");
 

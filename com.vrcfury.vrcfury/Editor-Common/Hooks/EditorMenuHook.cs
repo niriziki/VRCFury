@@ -93,6 +93,7 @@ namespace VF.Hooks {
         private static void RefreshComponentMenus() {
             var entries = new List<(string titleKey, Action execute)>();
             foreach (var (type, titleKey) in componentTitleKeys) {
+                if (!SpsMenuFilter.IsAllowed(titleKey)) continue; // SPS-NDMF
                 entries.Add((titleKey, () => {
                     foreach (var obj in Selection.gameObjects) {
                         if (obj != null) Undo.AddComponent(obj, type);
@@ -139,6 +140,7 @@ namespace VF.Hooks {
             Func<GameObject, bool> show,
             Action<GameObject> run
         ) {
+            if (!SpsMenuFilter.IsAllowed(labelKey)) return; // SPS-NDMF
             SceneHierarchyHooks.addItemsToGameObjectContextMenu += (menu, obj) => {
                 if (obj == null || !show(obj)) return;
                 var label = Tr(labelKey);
@@ -172,10 +174,13 @@ namespace VF.Hooks {
             // Unity draws a separator when adjacent priorities differ by more than 10.
             internal void AddSeparator() => nextPriority += 10;
 
-            internal void Add(string labelKey, Action execute, Func<bool> validate = null) =>
+            internal void Add(string labelKey, Action execute, Func<bool> validate = null) {
+                if (!SpsMenuFilter.IsAllowed(labelKey)) return; // SPS-NDMF
                 AddPath(menuRoot + Tr(labelKey), execute, validate);
+            }
 
             internal void AddToggle(string labelKey, Action execute, Func<bool> isChecked) {
+                if (!SpsMenuFilter.IsAllowed(labelKey)) return; // SPS-NDMF
                 var path = menuRoot + Tr(labelKey);
                 bool Validate() {
                     UnityEditor.Menu.SetChecked(path, isChecked());

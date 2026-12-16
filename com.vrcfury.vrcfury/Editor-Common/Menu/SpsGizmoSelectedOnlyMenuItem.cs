@@ -3,8 +3,8 @@ using UnityEditor;
 namespace VF.Menu {
     internal static class SpsGizmoSelectedOnlyMenuItem {
         private const string EditorPref = "net.nrzk.spsndmf.gizmoSelectedOnly";
-        private const string Path = MenuItems.settings + "Show SPS Gizmos Only When Selected";
-        private const int Priority = MenuItems.settingsPriority + 109;
+        private const string Path = "Tools/VRCFury/Settings/Show SPS Gizmos Only When Selected";
+        private const int Priority = 1421;
 
         public static bool Get() {
             return EditorPrefs.GetBool(EditorPref, true);
