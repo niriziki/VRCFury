@@ -77,7 +77,6 @@ Editor-Avatars/Service/LayerSourceService.cs
 Editor-Avatars/Service/MenuService.cs
 Editor-Avatars/Service/ObjectMoveService.cs
 Editor-Avatars/Service/OgbEnabledService.cs
-Editor-Avatars/Service/OverlappingContactsFixService.cs
 Editor-Avatars/Service/ParameterInjectService.cs
 Editor-Avatars/Service/PipelineIdService.cs
 Editor-Avatars/Service/ExpressionParamsService.cs
@@ -94,8 +93,11 @@ Editor-Avatars/Utils/CollapseUtils.cs
 Editor-Avatars/Utils/ExpressionParam.cs
 Editor-Avatars/Utils/VFAParamAvatarExtensions.cs
 Editor-Avatars/Utils/VFAvatarController.cs
+Editor-Avatars/Utils/VFBehaviourExtensions.cs
+Editor-Avatars/Utils/VFParameterRewriteSettings.cs
 Editor-Avatars/Utils/FaceTrackingUtils.cs
 Editor-Avatars/Utils/FallbackBoneUtils.cs
+Editor-Avatars/Utils/HumanoidHipsCorrection.cs
 Editor-Avatars/Utils/MaHierarchyResolver.cs
 Editor-Avatars/Utils/MenuManager.cs
 Editor-Avatars/Utils/MonoBehaviourExtensions.cs

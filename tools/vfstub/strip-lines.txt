@@ -6,5 +6,5 @@
 Editor-Common/Hooks/PreventComponentDeletionHook.cs :: [VFInit]
 
 # Hierarchy/"+" menu entries would sit next to SPSNDMF's and read as if VRCFury itself were installed.
-Editor-Common/Menu/SpsMenuItem.cs :: [MenuItem("GameObject/VRCFury/Create SPS Socket", priority = 40)]
-Editor-Common/Menu/SpsMenuItem.cs :: [MenuItem("GameObject/VRCFury/Create SPS Plug", priority = 41)]
+Editor-Common/Menu/MenuItems.cs :: gameObject.Add("spsMenuItem.createSpsSocket", SpsMenuItem.RunSocket);
+Editor-Common/Menu/MenuItems.cs :: gameObject.Add("spsMenuItem.createSpsPlug", SpsMenuItem.RunPlug);

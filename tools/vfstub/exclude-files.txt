@@ -9,9 +9,13 @@ PublicApi/Components/FuryFullController.cs
 PublicApi/Components/FuryToggle.cs
 
 # Editor-Common: outside the Plug/Socket inspector closure. Same set SPSNDMF drops.
+Editor-Common/Hooks/VrcsdkFixes/AllowSdkControlPanelInPlayModeHook.cs
+Editor-Common/Hooks/VrcsdkFixes/FixOculusSpatializerHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkSavingEverythingOnDomainReloadHook.cs
+Editor-Common/Hooks/VrcsdkFixes/HideUnity2022RecommendationHook.cs
 Editor-Common/Utils/AnimatorControllerToolHelper.cs
 Editor-Common/Hooks/UnityFixes/CacheBlendTreeEditorParameterRangesHook.cs
+Editor-Common/Hooks/UnityFixes/CompactCollapsedInspectorHeadersHook.cs
 Editor-Common/Hooks/UnityFixes/FixBlendTreeParameterSyncHook.cs
 Editor-Common/Hooks/UnityFixes/FixMissingScriptsHook.cs
 Editor-Common/Hooks/UnityFixes/FixNullTransformAccessArrayWarningHook.cs
@@ -20,15 +24,13 @@ Editor-Common/Hooks/UnityFixes/InputFieldOnValidateDuringRefreshHook.cs
 Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
 Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
 Editor-Common/Hooks/DisablePluginsWhenNotUploadingHook.cs
-Editor-Common/Menu/SceneDirtyLoggerMenuItem.cs
 
 # Editor-Common: registers process-wide for SPS-patched shaders and materials, which only
 # SPSNDMF produces. A second copy would run next to SPSNDMF's on the same shaders and inspectors.
-Editor-Common/Builder/Haptics/SpsDynamicShaderVariants.cs
+Editor-Common/Builder/Haptics/Patcher/SpsShaderVariantDeduplicator.cs
 Editor-Common/Inspector/SpsMaterialEditor.cs
 
 # Editor-Common: menus that would duplicate SPSNDMF's under Tools/VRCFury Stub/, and the
 # upstream VRCFury (feature container) editor, replaced by tools/vfstub/Editor/VRCFuryStubEditor.cs.
 Editor-Common/Menu/CleanupRedundantObjectReferenceOverridesMenuItem.cs
-Editor-Common/Menu/LogExternalSceneReferencesMenuItem.cs
 Editor-Common/Inspector/VRCFuryEditor.cs

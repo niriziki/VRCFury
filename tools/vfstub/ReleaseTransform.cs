@@ -38,6 +38,7 @@ var stubPackageGuid = Regex.Match(File.ReadAllText(packageJsonTemplate + ".meta"
 var editorRewrites = new (string Old, string New)[]
 {
     ("\"Tools/VRCFury/", "\"Tools/VRCFury Stub/"),
+    ("\"Component/VRCFury/", "\"Component/VRCFuryStub/"),
     ("new Harmony(\"com.vrcfury.harmony\")", "new Harmony(\"com.vrcfury.stub.harmony\")"),
     // UnpatchAll() without an id removes every owner's patches, SPSNDMF's included.
     ("harmony.UnpatchAll();", "harmony.UnpatchAll(harmony.Id);"),
@@ -106,6 +107,8 @@ File.Copy(Path.Combine(sourcePackageDir, "Editor-Common.meta"), Path.Combine(out
 GateAsmdef(Path.Combine(outputDir, "Editor-Common", "VRCFury-Editor-Common.asmdef"), dropReference: null);
 CopyDirectory(Path.Combine(sourcePackageDir, "VrcfResources"), Path.Combine(outputDir, "VrcfResources"));
 File.Copy(Path.Combine(sourcePackageDir, "VrcfResources.meta"), Path.Combine(outputDir, "VrcfResources.meta"));
+// VFLocale reads its catalogs from the root of the package its assembly belongs to.
+CopyDirectory(Path.Combine(sourcePackageDir, ".Localization"), Path.Combine(outputDir, ".Localization"));
 foreach (var file in Directory.GetFiles(stubEditorDir))
     File.Copy(file, Path.Combine(outputDir, "Editor-Common", "Inspector", Path.GetFileName(file)));
 
