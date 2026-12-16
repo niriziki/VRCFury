@@ -29,6 +29,9 @@ namespace VF.Inspector {
         }
 
         internal static void AddRepositoryWarnings(VisualElement content) {
+            // SPS-NDMF: disabled the VRCFury VCC repository check (this package is not installed from that repository)
+            return;
+            #pragma warning disable CS0162
             var warning = new VisualElement();
             content.Add(warning);
             warning.RegisterCallback<AttachToPanelEvent>(async _ => {

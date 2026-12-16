@@ -74,6 +74,9 @@ namespace VF.Menu {
 
         public class Processor : UnityEditor.AssetModificationProcessor {
             private static string[] OnWillSaveAssets(string[] paths) {
+                // SPS-NDMF: disabled, so the value upstream VRCFury left in EditorPrefs is not applied
+                return paths;
+                #pragma warning disable CS0162
                 if (!Get()) return paths;
                 Log(Tr("processor.assetsSaving", string.Join("\n", paths)));
                 return paths;

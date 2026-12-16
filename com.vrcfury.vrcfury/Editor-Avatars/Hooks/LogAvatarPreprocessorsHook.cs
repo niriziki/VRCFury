@@ -28,6 +28,7 @@ namespace VF.Hooks {
 
         internal static void Click() => EditorPrefs.SetBool(EditorPref, !Get());
 
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly FieldInfo PreprocessAvatarCallbacks =
                 typeof(VRCBuildPipelineCallbacks).VFStaticField("_preprocessAvatarCallbacks");
@@ -59,6 +60,9 @@ namespace VF.Hooks {
 
         [VFInit]
         private static void Init() {
+            // SPS-NDMF: disabled Harmony patches on the VRCSDK preprocessor pipeline (non-SPS debug utility)
+            return;
+            #pragma warning disable CS0162
             if (!ReflectionHelper.IsReady<Reflection>()) return;
             Reflection.Patch.apply();
             Reflection.BeginPatch.apply();
