@@ -16,6 +16,7 @@ namespace VF.Hooks {
      */
     internal class OriginalContactsHook : VrcfAvatarPreprocessor {
         
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly Type AvatarDescriptorEditor3 = ReflectionUtils.GetTypeFromAnyAssembly("AvatarDescriptorEditor3");
             public static readonly MethodInfo UpdateAutoColliders = AvatarDescriptorEditor3?.VFMethod("UpdateAutoColliders");

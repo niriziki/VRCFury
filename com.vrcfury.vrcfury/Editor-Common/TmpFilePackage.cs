@@ -13,6 +13,7 @@ using VF.Utils;
 
 namespace VF {
     internal static class TmpFilePackage {
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly Action Resolve = typeof(Client).GetMatchingDelegate<Action>("Resolve");
         }

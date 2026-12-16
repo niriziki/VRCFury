@@ -13,6 +13,7 @@ namespace VF.Hooks.VrcsdkFixes {
      * https://feedback.vrchat.com/sdk-bug-reports/p/material-contacts-playerid-collision-is-very-likely-in-editor-play-mode
      */
     internal static class FixMaterialContactPlayerIdsHook {
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             private const string Setup = "VRC.SDK3.Avatars.AvatarDynamicsSetup";
 

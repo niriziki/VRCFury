@@ -10,6 +10,7 @@ namespace VF.Hooks.VrcsdkFixes {
      */
     internal static class FixVrcDynamicsNotWorking {
 
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly Type VRCAvatarDynamicsScheduler = ReflectionUtils.GetTypeFromAnyAssembly("VRC.Dynamics.VRCAvatarDynamicsScheduler");
             public static readonly FieldInfo latestCompletedFrameNumber = VRCAvatarDynamicsScheduler?

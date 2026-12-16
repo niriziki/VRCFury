@@ -16,6 +16,7 @@ namespace VF.Hooks.UnityFixes {
             return new SuppressionScope();
         }
 
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly HarmonyUtils.PatchObj Patch = HarmonyUtils.Patch(
                 typeof(SkipAssetPostprocessorsForVrcfAssetWritesHook),

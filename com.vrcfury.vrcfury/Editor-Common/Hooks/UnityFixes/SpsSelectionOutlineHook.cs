@@ -7,6 +7,7 @@ using VF.Utils;
 
 namespace VF.Hooks.UnityFixes {
     internal static class SpsSelectionOutlineHook {
+        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly HarmonyUtils.PatchObj Patch = HarmonyUtils.Patch(
                 typeof(SpsSelectionOutlineHook),
