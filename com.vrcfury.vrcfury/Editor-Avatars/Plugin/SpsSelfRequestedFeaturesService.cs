@@ -12,8 +12,8 @@ namespace VF.Plugin {
     /**
      * The SPS bake services ask for ShowInFirstPerson on every bake root through
      * globals.addOtherFeature. It is implemented as a FeatureBuilder, which SpsServiceFilter
-     * rejects wholesale, so SPS silently loses a feature it requested for itself. The models
-     * still reach globals.allFeaturesInRun, so apply them here instead.
+     * rejects wholesale, so SPS silently loses a feature it requested for itself. The builders
+     * still reach globals.allBuildersInRun with their models, so apply them here instead.
      *
      * Only the shape SPS actually asks for is handled: ShowInFirstPerson always arrives with
      * an object override and onlyIfChildOfHead, which upstream resolves to a head chop entry
@@ -33,7 +33,7 @@ namespace VF.Plugin {
             var head = armatureCache.FindBoneOnArmatureOrNull(HumanBodyBones.Head);
             if (head == null) return;
 
-            foreach (var model in globals.allFeaturesInRun.OfType<ShowInFirstPerson>()) {
+            foreach (var model in globals.allBuildersInRun.OfType<FeatureBuilder<ShowInFirstPerson>>().Select(b => b.model)) {
                 if (!model.useObjOverride) continue;
                 var obj = model.objOverride.asVf();
                 if (obj == null) continue;
