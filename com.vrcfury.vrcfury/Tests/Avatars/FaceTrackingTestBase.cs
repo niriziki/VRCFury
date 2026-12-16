@@ -62,10 +62,13 @@ namespace VF.Tests {
                 globals = new GlobalsService {
                     avatarObject = root
                 };
+                var avatarOutput = new VF.Plugin.DescriptorAvatarOutput(avatar);
                 Inject(controllers, "avatar", avatar);
+                Inject(controllers, "avatarOutput", avatarOutput);
                 Inject(controllers, "globals", globals);
                 var parameters = new ExpressionParamsService();
                 Inject(parameters, "avatar", avatar);
+                Inject(parameters, "avatarOutput", avatarOutput);
                 Inject(parameters, "globals", globals);
                 Inject(controllers, "expressionParams", parameters);
                 Inject(controllers, "uniqueParams", new System.Lazy<UniqueParamService>(() => uniqueParams));

@@ -1589,6 +1589,7 @@ namespace VF.Tests {
                     obj.GetType().VFField(field).SetValue(obj, value);
                 }
                 Inject(controllers, "avatar", avatar);
+                Inject(controllers, "avatarOutput", new VF.Plugin.DescriptorAvatarOutput(avatar));
                 var faceTracking = new FaceTrackingService();
                 Inject(faceTracking, "avatar", avatar);
                 Inject(faceTracking, "controllers", controllers);

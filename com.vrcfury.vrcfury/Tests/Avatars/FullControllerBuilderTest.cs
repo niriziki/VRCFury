@@ -220,10 +220,13 @@ namespace VF.Tests {
 
                 var globals = new GlobalsService { avatarObject = root, currentFeatureNum = 7 };
                 var parameters = new ExpressionParamsService();
+                var avatarOutput = new VF.Plugin.DescriptorAvatarOutput(avatar);
                 Inject(parameters, "avatar", avatar);
+                Inject(parameters, "avatarOutput", avatarOutput);
                 Inject(parameters, "globals", globals);
                 var controllers = new ControllersService();
                 Inject(controllers, "avatar", avatar);
+                Inject(controllers, "avatarOutput", avatarOutput);
                 Inject(controllers, "globals", globals);
                 var uniqueParams = new UniqueParamService();
                 Inject(controllers, "uniqueParams", new Lazy<UniqueParamService>(() => uniqueParams));
@@ -790,6 +793,7 @@ namespace VF.Tests {
                 var ft = new FaceTrackingService();
                 void Inject(object obj, string field, object value) => obj.GetType().VFField(field).SetValue(obj, value);
                 Inject(controllers, "avatar", avatar);
+                Inject(controllers, "avatarOutput", new VF.Plugin.DescriptorAvatarOutput(avatar));
                 Inject(ft, "avatar", avatar);
                 Inject(ft, "controllers", controllers);
                 var set = FaceTrackingUtils.CreateBlendshapeSet("Face");
