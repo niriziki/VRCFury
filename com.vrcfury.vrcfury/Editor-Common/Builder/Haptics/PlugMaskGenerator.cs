@@ -26,7 +26,7 @@ namespace VF.Builder.Haptics {
                     includedBoneIds = new HashSet<int>(firstBone.GetSelfAndAllChildren()
                         .Select(bone => Array.IndexOf(bones, (Transform)bone))
                         .Where(id => id >= 0));
-                    firstBone = firstBone.parent;
+                    firstBone = PlugHierarchy.GetParent(firstBone);
                 }
             }
 

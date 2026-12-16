@@ -1,15 +1,86 @@
+using System.Collections.Generic;
+using System.Linq;
 using JetBrains.Annotations;
 using nadena.dev.modular_avatar.core;
+using UnityEngine;
+using VF.Builder.Haptics;
 
 namespace VF.Utils {
     /**
      * Modular Avatar のコンポーネント（Bone Proxy / Replace Object / Merge Armature）によって
      * ビルド時に移動されるオブジェクトについて、移動後に実質の親系譜となる位置を返す。
-     * SPSはMAより前に実行されるため、closest-bone判定はこれで移動先を先読みする必要がある。
+     * SPSはMAより前に実行されるため、closest-bone判定や、Plug のレンダラー検出・ボーンマスクの親たどりは
+     * これで移動先を先読みする必要がある。
      */
     internal static class MaHierarchyResolver {
+        [VFInit]
+        private static void Init() {
+            PlugHierarchy.getMoveTarget = GetAcyclicMoveTarget;
+        }
+
         [CanBeNull]
         public static VFGameObject GetProbableParent(VFGameObject current) {
+            var moveTarget = GetMoveTarget(current);
+            if (moveTarget != null) return moveTarget;
+
+            var mergeArmature = current.GetComponentInSelfOrParent<ModularAvatarMergeArmature>();
+            if (mergeArmature != null) {
+                var mapped = MapMergedBone(mergeArmature, current);
+                if (mapped != null && mapped != current) return mapped;
+            }
+
+            return null;
+        }
+
+        /**
+         * objects とその祖先の Bone Proxy について、MA が後で行う位置・向き合わせだけを先に行う（親子関係は変えない）。
+         * SPS は MA より前に Plug の寸法を測ってベイクするので、移動後の位置で測らせるために使う。
+         * MA は後で同じ位置へ移すので、最終結果は変わらない。大きさを合わせる指定（matchScale）は先取りしない。
+         */
+        public static void AlignToBoneProxyTargets(VFGameObject avatar, IEnumerable<VFGameObject> objects) {
+            Transform avatarTransform = avatar;
+            var worldPoses = avatarTransform.GetComponentsInChildren<ModularAvatarBoneProxy>(true)
+                .ToDictionary(p => p, p => (position: p.transform.position, rotation: p.transform.rotation));
+            var mergeArmatures = avatarTransform.GetComponentsInChildren<ModularAvatarMergeArmature>(true);
+            var done = new HashSet<ModularAvatarBoneProxy>();
+            foreach (var obj in objects) AlignAbove(obj);
+
+            void AlignAbove(Transform from) {
+                // 外側の Bone Proxy から順に合わせる
+                foreach (var proxy in from.GetComponentsInParent<ModularAvatarBoneProxy>(true).Reverse()) {
+                    if (!done.Add(proxy)) continue;
+                    var target = proxy.target;
+                    if (target == null || target.IsChildOf(proxy.transform) || !target.IsChildOf(avatarTransform)) continue;
+                    // Merge Armature は Bone Proxy より先に、位置を保ったままボーンを出し入れする。配下がその対象なら、先に動かすと最終結果が変わる
+                    if (mergeArmatures.Any(merge => merge.transform.IsChildOf(proxy.transform)
+                            || (merge.mergeTargetObject != null && merge.mergeTargetObject.transform.IsChildOf(proxy.transform)))) continue;
+                    AlignAbove(target);
+                    var (keepPosition, keepRotation) = GetKeptPose(proxy);
+                    if (!keepPosition) proxy.transform.position = target.position;
+                    if (!keepRotation) proxy.transform.rotation = target.rotation;
+                    // 配下の Bone Proxy は、MA が今の位置・向きを基準に置き直すので、一緒に動かさない
+                    foreach (var nested in proxy.GetComponentsInChildren<ModularAvatarBoneProxy>(true)) {
+                        if (nested == proxy) continue;
+                        nested.transform.SetPositionAndRotation(worldPoses[nested].position, worldPoses[nested].rotation);
+                    }
+                }
+            }
+        }
+
+        private static (bool position, bool rotation) GetKeptPose(ModularAvatarBoneProxy proxy) {
+            var mode = proxy.attachmentMode;
+            return (
+                mode == BoneProxyAttachmentMode.AsChildKeepWorldPose || mode == BoneProxyAttachmentMode.AsChildKeepPosition,
+                mode == BoneProxyAttachmentMode.AsChildKeepWorldPose || mode == BoneProxyAttachmentMode.AsChildKeepRotation
+            );
+        }
+
+        /**
+         * Bone Proxy / Replace Object による移動先。Merge Armature は衣装側の固有ボーンを飛ばして
+         * 本体のボーンへ写すため、親をたどる用途（Plug のレンダラー検出・ボーンマスク）には含めない。
+         */
+        [CanBeNull]
+        private static VFGameObject GetMoveTarget(VFGameObject current) {
             var boneProxy = current.GetComponent<ModularAvatarBoneProxy>();
             if (boneProxy != null) {
                 VFGameObject target = boneProxy.target;
@@ -22,13 +93,18 @@ namespace VF.Utils {
                 if (target != null && target != current) return target;
             }
 
-            var mergeArmature = current.GetComponentInSelfOrParent<ModularAvatarMergeArmature>();
-            if (mergeArmature != null) {
-                var mapped = MapMergedBone(mergeArmature, current);
-                if (mapped != null && mapped != current) return mapped;
-            }
-
             return null;
+        }
+
+        // 移動先からたどると循環する（MA ではエラーになる）場合は移動を無視し、親をたどる側を止まらせる
+        [CanBeNull]
+        private static VFGameObject GetAcyclicMoveTarget(VFGameObject current) {
+            var target = GetMoveTarget(current);
+            var visited = new HashSet<VFGameObject>();
+            for (var walk = target; walk != null; walk = GetMoveTarget(walk) ?? walk.parent) {
+                if (!visited.Add(walk)) return null;
+            }
+            return target;
         }
 
         /**

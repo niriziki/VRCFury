@@ -18,6 +18,9 @@ namespace VF.Plugin {
      * Only the shape SPS actually asks for is handled: ShowInFirstPerson always arrives with
      * an object override and onlyIfChildOfHead, which upstream resolves to a head chop entry
      * and nothing else.
+     *
+     * Whether a bake root is under the head depends on where Modular Avatar moves it, so
+     * SpsPostMaHierarchyPass applies ShowInFirstPerson after MA.
      */
     [VFService]
     internal class SpsSelfRequestedFeaturesService {
@@ -25,8 +28,7 @@ namespace VF.Plugin {
         [VFAutowired] private readonly VRCFArmatureCache armatureCache;
         [VFAutowired] private readonly FakeHeadService fakeHead;
 
-        [FeatureBuilderAction(FeatureOrder.ArmatureLink)]
-        public void Apply() {
+        internal void ApplyShowInFirstPerson() {
 #if VRCSDK_HAS_HEAD_CHOP
             var head = armatureCache.FindBoneOnArmatureOrNull(HumanBodyBones.Head);
             if (head == null) return;

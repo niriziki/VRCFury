@@ -15,6 +15,10 @@ namespace VF.Plugin {
                 .Run(SpsBuildPass.Instance)
                 .Then.Run(SpsOutputPass.Instance);
 
+            InPhase(BuildPhase.Transforming)
+                .AfterPlugin("nadena.dev.modular-avatar")
+                .Run(SpsPostMaHierarchyPass.Instance);
+
             // User-authored animations only become visible once MA has merged them.
             InPhase(BuildPhase.Transforming)
                 .AfterPlugin("nadena.dev.modular-avatar")

@@ -43,7 +43,7 @@ namespace VF.Builder.Haptics {
                         return ImmutableList.Create(bestRenderer);
                     }
 
-                    current = current.parent;
+                    current = PlugHierarchy.GetParent(current);
                 }
 
                 return ImmutableList<Renderer>.Empty;

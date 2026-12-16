@@ -321,6 +321,7 @@ namespace VfStubTests {
             "VF.Utils.EditorChanges.Init",
             "VF.Utils.EditorWindowFinder.Init",
             "VF.Utils.HarmonyUtils.Init",
+            "VF.Utils.MaHierarchyResolver.Init",
             "VF.Utils.ObjectExtensions.Init",
             "VF.Utils.RecorderUtils.Init",
             "VF.Utils.ReflectionHelper.Init",

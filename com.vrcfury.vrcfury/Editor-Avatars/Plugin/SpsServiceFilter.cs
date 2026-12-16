@@ -47,6 +47,8 @@ namespace VF.Plugin {
             typeof(SpsPlugEnabledParameterService),
             typeof(SpsExternalObjectTogglesService),
             typeof(SpsSelfRequestedFeaturesService),
+            typeof(SpsMaterialOriginService),
+            typeof(SpsPhysBoneBlockerService),
 
             // ---- SPS menu ----
             typeof(SpsOptionsService),
@@ -66,10 +68,11 @@ namespace VF.Plugin {
             typeof(MakeControllerNamesUniqueService),
             typeof(MakeAllSyncedDriversLocalService),
             typeof(RemoveVrcGlobalsFromExpressionParamsService),
-            typeof(ActionConflictResolverService),
             typeof(TrackingConflictResolverService),
+            typeof(SpsTrackingControlRefreshService),
             typeof(FloatToDriverService),
             typeof(AnimatorLayerControlOffsetService),
+            typeof(SpsLayerControlLocalizeService),
             typeof(FinalizeMenuService),
             typeof(FixMenuIconTexturesService),
 

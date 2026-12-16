@@ -1,8 +1,15 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using nadena.dev.ndmf;
 using UnityEditor;
+using UnityEngine;
 using VF.Builder;
 using VF.Component;
+using VF.Injector;
+using VF.Inspector;
+using VF.Service;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 
@@ -23,12 +30,14 @@ namespace VF.Plugin.Passes {
             var avatar = avatarObj.GetComponent<VRCAvatarDescriptor>();
             if (avatar == null) return;
 
+            SpsErrors.ReportStubComponents(avatarObj);
             if (!SpsErrors.CheckDuplicateComponents(avatarObj)) return;
             foreach (var item in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) {
                 if (item.GetComponent<VRCFuryHapticSocket>() == null) {
                     SpsErrors.ReportSocketMenuItemWithoutSocket(item.gameObject);
                 }
             }
+            SpsErrors.ReportUnsupportedActions(avatarObj);
 
             // Check if any SPS components exist
             var hasSps = avatarObj.GetComponentInChildren<VRCFuryHapticPlug>(true) != null
@@ -52,9 +61,59 @@ namespace VF.Plugin.Passes {
             var spsCtx = context.GetState<SpsContext>();
             spsCtx.Injector = injector;
             spsCtx.AvatarOutput = output;
+            if (BuildTargetUtils.IsDesktop()) {
+                spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
+                    .Where(plug => !plug.fromSpsForAll)
+                    .Select(plug => (plug.gameObject, "plug"))
+                    .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
+                        .Where(socket => !socket.fromSpsForAll)
+                        .Select(socket => (socket.gameObject, "socket")))
+                    .ToList();
+            }
+
+            // Modular Avatar moves these later, and the plug has to be measured where it ends up.
+            MaHierarchyResolver.AlignToBoneProxyTargets(avatarVf,
+                avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true).Select(plug => plug.owner()));
+
+            var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
 
             // Run VRCFury's full build pipeline
-            VRCFuryBuilder.RunForNdmf(avatarVf, injector);
+            try {
+                VRCFuryBuilder.RunForNdmf(avatarVf, injector);
+            } catch {
+                // A half-built result must not reach SpsOutputPass or the passes after Modular Avatar.
+                spsCtx.Injector = null;
+                spsCtx.AvatarOutput = null;
+                throw;
+            } finally {
+                // The build nulls every Animator's humanoid Avatar and only restores it at its end.
+                injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
+            }
+
+            SpsMaterialOriginService.RegisterCopies(avatarObj);
+            SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
+            spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
+        }
+
+        private static readonly FieldInfo bakeResultsField = typeof(BakeHapticPlugsService)
+            .GetField("bakeResults", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private static List<(Renderer, GameObject, float, int)> CaptureDeformedRenderers(VRCFuryInjector injector) {
+            if (bakeResultsField == null) {
+                throw new System.Exception("BakeHapticPlugsService.bakeResults was not found");
+            }
+            var service = injector.GetService<BakeHapticPlugsService>();
+            var bakeResults = (IDictionary<VRCFuryHapticPlug, VRCFuryHapticPlugEditor.BakeResult>)bakeResultsField.GetValue(service);
+            var result = new List<(Renderer, GameObject, float, int)>();
+            foreach (var rewrite in service.GetSpsRewrites()) {
+                var bakeRoot = rewrite.bakeRoot;
+                var skin = rewrite.skin;
+                if (skin == null || bakeRoot == null) continue;
+                var worldLength = bakeResults.Values.First(r => r.bakeRoot == bakeRoot).worldLength;
+                var mesh = skin.GetMesh();
+                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x, mesh == null ? 0 : mesh.vertexCount));
+            }
+            return result;
         }
     }
 }
