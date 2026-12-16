@@ -20,7 +20,6 @@ namespace VF.Plugin {
             typeof(BakeHapticPlugsService),
             typeof(BakeHapticSocketsService),
             typeof(BakeHapticVersionsService),
-            typeof(OverlappingContactsFixService),
             // ChangeSpsChannelsService: finalizes the contacts of every baked plug and socket,
             // whether or not anything asked for a channel change.
             typeof(ChangeSpsChannelsService),
@@ -29,9 +28,6 @@ namespace VF.Plugin {
             typeof(ObjectTreeService),
 
             // ---- SPS infrastructure ----
-            // CleanTmpDirService: upstream moved this from a constructor to a
-            // FeatureBuilderAction, so it must be allowed to keep cleaning the temp package.
-            typeof(CleanTmpDirService),
             // ObjectCacheService: upstream moved the object path / armature capture out of
             // ApplyFuryConfigs into a FeatureBuilderAction, so it must be allowed to keep running.
             typeof(ObjectCacheService),
