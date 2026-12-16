@@ -148,7 +148,8 @@ namespace VF.Plugin {
         public static void ReportUnsupportedActions(GameObject avatarObject) {
             foreach (var socket in avatarObject.GetComponentsInChildren<VRCFuryHapticSocket>(true)) {
                 ReportUnsupportedActions(socket.gameObject,
-                    socket.depthActions2.Select(d => d.actionSet).Append(socket.activeActions));
+                    socket.depthActions2.Concat(socket.plugEntryRadiusActions).Select(d => d.actionSet)
+                        .Append(socket.activeActions));
             }
             foreach (var plug in avatarObject.GetComponentsInChildren<VRCFuryHapticPlug>(true)) {
                 ReportUnsupportedActions(plug.gameObject,
