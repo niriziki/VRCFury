@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using VF.Builder;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Utils;
@@ -14,11 +15,14 @@ namespace VF.Service {
     [VFService]
     internal class NdmfAnimatorSafetyService {
         [VFAutowired] private readonly VFGameObject avatarObject;
+        [VFAutowired] private readonly VRCFArmatureCache armatureCache;
 
         private readonly Dictionary<Animator, Avatar> savedAvatars = new Dictionary<Animator, Avatar>();
 
         [FeatureBuilderAction(FeatureOrder.ResetAnimatorBefore)]
         public void NullHumanoidAvatars() {
+            // The bones are read from the humanoid Avatar, which is gone until the build ends.
+            armatureCache.Capture();
             foreach (var animator in avatarObject.GetComponentsInSelfAndChildren<Animator>()) {
                 if (animator.avatar != null) {
                     savedAvatars[animator] = animator.avatar;

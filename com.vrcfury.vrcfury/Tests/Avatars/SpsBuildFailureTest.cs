@@ -4,14 +4,17 @@ using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
 using NUnit.Framework;
 using UnityEngine;
+using VF.Builder.Haptics;
 using VF.Component;
 using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Dynamics.Contact.Components;
 
 namespace VF.Tests {
     /// <summary>
-    /// Full NDMF build (through Transforming) of an avatar whose SPS build throws. NDMF files
-    /// the exception and carries on with the remaining passes, and in play mode the avatar is
-    /// used as it was left, so a half-built result must not reach Modular Avatar.
+    /// Full NDMF build (through Transforming) of a humanoid avatar, whose humanoid rig the SPS
+    /// build takes off every Animator while it runs. When the SPS build throws, NDMF files the
+    /// exception and carries on with the remaining passes, and in play mode the avatar is used
+    /// as it was left, so a half-built result must not reach Modular Avatar.
     /// </summary>
     [Category("VRCFury")]
     public class SpsBuildFailureTest {
@@ -68,6 +71,20 @@ namespace VF.Tests {
             var menu = avatar.GetComponent<VRCAvatarDescriptor>().expressionsMenu;
             Assert.That(menu == null || menu.controls.All(c => c.name != "SpsMenus"),
                 "the SPS Menus component showed up as an empty menu folder");
+        }
+
+        [Test]
+        public void BonesAreFoundWhileTheRigIsOff() {
+            var hips = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
+            var socketObj = new GameObject("Socket");
+            socketObj.transform.SetParent(hips, false);
+            socketObj.AddComponent<VRCFuryHapticSocket>();
+
+            SpsBuildTestUtil.Build(avatar);
+
+            Assert.That(socketObj.GetComponentsInChildren<VRCContactSender>(true).SelectMany(s => s.collisionTags),
+                Does.Contain(SpsTags.FormatSocket(SpsTags.HipsChannel)),
+                "the socket on the hips was not given the hips channel");
         }
     }
 }
