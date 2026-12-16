@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,8 +30,7 @@ namespace VF.Builder {
                 var layer = layers[layerNum];
                 var type = layer.type;
 
-                var isDefault = !avatar.customizeAnimationLayers || layer.isDefault;
-                var controller = isDefault ? null : layer.animatorController;
+                var (isDefault, controller) = GetLayerController(avatar, layer);
                 var foundController = new FoundController {
                     controller = controller,
                     type = type,
@@ -65,6 +65,23 @@ namespace VF.Builder {
                 .ToArray();
         }
 
+        private static (bool isDefault, RuntimeAnimatorController controller) GetLayerController(
+            VRCAvatarDescriptor avatar,
+            VRCAvatarDescriptor.CustomAnimLayer layer
+        ) {
+            var isDefault = !avatar.customizeAnimationLayers || layer.isDefault;
+            return (isDefault, isDefault ? null : layer.animatorController);
+        }
+
+        public static IEnumerable<VRCAvatarDescriptor.AnimLayerType> GetAssignedControllerTypes(VRCAvatarDescriptor avatar) {
+            foreach (var layers in new[] { avatar.baseAnimationLayers, avatar.specialAnimationLayers }) {
+                if (layers == null) continue;
+                foreach (var layer in layers) {
+                    if (GetLayerController(avatar, layer).controller != null) yield return layer.type;
+                }
+            }
+        }
+
         private static AnimatorController GetDefaultController(VRCAvatarDescriptor.AnimLayerType type) {
             string guid = null;
             if (type == VRCAvatarDescriptor.AnimLayerType.Gesture) {
@@ -80,11 +97,11 @@ namespace VF.Builder {
             if (guid == null) return null;
             var path = AssetDatabase.GUIDToAssetPath(guid);
             if (path == null) {
-                throw new Exception($"Failed to find default {type} controller");
+                throw new Exception(Tr("vrcAvatarUtils.failedToFindDefault", type));
             }
             var c = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
             if (c == null) {
-                throw new Exception($"Failed to load default {type} controller");
+                throw new Exception(Tr("vrcAvatarUtils.failedToLoadDefault", type));
             }
             return c;
         }
@@ -92,15 +109,15 @@ namespace VF.Builder {
         public static (bool,RuntimeAnimatorController) GetAvatarController(VRCAvatarDescriptor avatar, VRCAvatarDescriptor.AnimLayerType type) {
             var matching = GetAllControllers(avatar).Where(layer => layer.type == type).ToArray();
             if (matching.Length == 0) {
-                var msg = "Failed to find playable layer on avatar descriptor with type " + type;
+                var msg = Tr("vrcAvatarUtils.failedToFindPlayable", type);
                 if (type == VRCAvatarDescriptor.AnimLayerType.Additive ||
                     type == VRCAvatarDescriptor.AnimLayerType.Gesture) {
-                    msg += "\n\nThis asset requires your avatar rig to be HUMANOID, but your fbx rig definition is probably not humanoid.";
+                    msg += Tr("vrcAvatarUtils.thisAssetRequiresYour");
                 }
                 throw new VRCFBuilderException(msg);
             }
             if (matching.Length > 1) {
-                throw new VRCFBuilderException("Found multiple playable layers on avatar descriptor with same type?? " + type);
+                throw new VRCFBuilderException(Tr("vrcAvatarUtils.foundMultiplePlayableLayers", type));
             }
 
             var found = matching[0];
@@ -126,8 +143,7 @@ namespace VF.Builder {
 
             if (!setOne) {
                 throw new VRCFBuilderException(
-                    "Failed to find " + type +
-                    " layer on avatar. You may need to 'reset' the playable layers on the avatar descriptor, or your FBX may not be configured with a 'humanoid' rig.");
+                    Tr("vrcAvatarUtils.failedToFindLayer", type));
             }
         }
 

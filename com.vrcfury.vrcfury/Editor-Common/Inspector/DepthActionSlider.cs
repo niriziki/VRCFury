@@ -1,4 +1,5 @@
-﻿using System;
+﻿using static VF.Localization.VFLocale;
+using System;
 using UnityEditor;
 using System.Collections.Generic;
 using System.Linq;
@@ -59,13 +60,12 @@ namespace VF.Inspector {
             var colorIndex = actionIndex;
             if (radius && !separateValues) colorIndex++;
             gizmoColor = AnimationColors[colorIndex % AnimationColors.Length];
-            gizmoLabel = prop.displayName;
+            gizmoLabel = prop.name == "maxRadiusOffset" ? Tr("vrcFuryHapticSocketEditor.limitRadiusOffset") : prop.displayName;
             if (!separateValues) bindingPath = prop.propertyPath;
             Clear();
             style.flexDirection = FlexDirection.Column;
 
-            var output = new VisualElement();
-            output.Row();
+            var output = new VisualElement().Row();
 
             xField = new FloatField().FlexBasis(50);
             xField.isDelayed = true;
@@ -80,28 +80,9 @@ namespace VF.Inspector {
             if (!singleValue) output.Add(xField);
 
             var c = new VisualElement();
-
             if (!radius) {
-                var test = new Label(units == VRCFuryHapticSocket.DepthActionUnits.Plugs ? "Fully\n\u2193 Inserted" : units == VRCFuryHapticSocket.DepthActionUnits.Local ? "Tip inside\n\u2193 1 local-unit" : "Tip\n\u2193 inside 1m");
-                test.style.position = Position.Absolute;
-                test.style.bottom = 15;
-                test.style.fontSize = 9;
-                c.Add(test);
-
-                var test2 = new Label("Tip at\n\u2193 Entrance");
-                test2.style.position = Position.Absolute;
-                test2.style.bottom = 15;
-                test2.style.left = Length.Percent(25);
-                test2.style.fontSize = 9;
-                c.Add(test2);
-        
-                var test3 = new Label(units == VRCFuryHapticSocket.DepthActionUnits.Plugs ? "Tip 3 plug-lengths\naway \u2193" : units == VRCFuryHapticSocket.DepthActionUnits.Local ? "Tip 3 local-units\naway \u2193" : "Tip 3m\naway \u2193");
-                test3.style.position = Position.Absolute;
-                test3.style.bottom = 15;
-                test3.style.right = 0;
-                test3.style.fontSize = 9;
-                test3.style.unityTextAlign = TextAnchor.UpperRight;
-                c.Add(test3);
+                c.Add(CreateDepthCaptions());
+                output.AlignItems(Align.FlexEnd);
             }
 
             if (singleValue) {
@@ -125,8 +106,6 @@ namespace VF.Inspector {
                 });
                 c.Add(slider);
             }
-
-            output.style.marginTop = radius ? 0 : 20;
 
             output.Add(c.FlexGrow(1).FlexBasis(0));
 
@@ -203,7 +182,38 @@ namespace VF.Inspector {
             }
         }
 
+        private VisualElement CreateDepthCaptions() {
+            var (inside, away) = units switch {
+                VRCFuryHapticSocket.DepthActionUnits.Plugs => (
+                    Tr("depthActionSlider.fullyInserted"),
+                    Tr("depthActionSlider.tipPlugLengthsAway")
+                ),
+                VRCFuryHapticSocket.DepthActionUnits.Local => (
+                    Tr("depthActionSlider.tipInsideLocalUnit"),
+                    Tr("depthActionSlider.tipLocalUnitsAway")
+                ),
+                _ => (
+                    Tr("depthActionSlider.tipInsideM"),
+                    Tr("depthActionSlider.tipMAway")
+                )
+            };
+            var captions = new VisualElement().Row().AlignItems(Align.FlexEnd);
+            void AddCaption(string text, float width, TextAnchor alignment) {
+                var label = VRCFuryEditorUtils.WrappedLabel(text).TextAlign(alignment).FlexShrink(0);
+                label.style.width = Length.Percent(width);
+                label.style.fontSize = 9;
+                captions.Add(label);
+            }
+
+            // The entrance is a quarter of the way between the slider's -1 and +3 limits.
+            AddCaption(inside, 25, TextAnchor.LowerLeft);
+            AddCaption(Tr("depthActionSlider.tipAtEntrance"), 37.5f, TextAnchor.LowerLeft);
+            AddCaption(away, 37.5f, TextAnchor.LowerRight);
+            return captions;
+        }
+
         internal void EditRangeVisually(Func<Vector3, Quaternion, float, bool, float> draw) {
+            if (!enabledInHierarchy) return;
             if (singleValue) {
                 for (VisualElement element = this; element != null; element = element.parent) {
                     if (element.resolvedStyle.display == DisplayStyle.None) return;
@@ -221,7 +231,7 @@ namespace VF.Inspector {
                 frame = new TransformData(reference);
             } else if (component is VRCFuryHapticSocket socket) {
                 if (units == VRCFuryHapticSocket.DepthActionUnits.Plugs) return;
-                frame = new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket).Item2;
+                frame = new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket);
             } else if (component is VRCFuryHapticPlug plug && !radius) {
                 frame = new TransformData(plug.owner()) * new TransformData(plug.position, Quaternion.Euler(plug.rotation));
                 var length = plug.autoLength
@@ -266,7 +276,7 @@ namespace VF.Inspector {
             );
             changed.y = Mathf.Max(changed.x, changed.y);
             if (changed == current) return;
-            Undo.SetCurrentGroupName(radius ? "Edit SPS Plug Entry Radius Range" : "Edit SPS Depth Range");
+            Undo.SetCurrentGroupName(radius ? Tr("depthActionSlider.editSpsPlugEntry") : Tr("depthActionSlider.editSpsDepthRange"));
             WriteRange(range, changed);
             serialized.ApplyModifiedProperties();
             SetValueWithoutNotify(changed);
@@ -293,7 +303,7 @@ namespace VF.Inspector {
                 }
                 VRCFuryGizmoUtils.DrawText(
                     ring.HandlePosition(Vector3.right, radius),
-                    singleValue ? gizmoLabel : $"{(separateValues ? "D" : "R")}{actionIndex + 1} {(minimum ? "Off" : "Fully On")}",
+                    singleValue ? gizmoLabel : $"{(separateValues ? "D" : "R")}{actionIndex + 1} {(minimum ? Tr("depthActionSlider.off") : Tr("depthActionSlider.fullyOn"))}",
                     Handles.color,
                     left: true
                 );
@@ -303,8 +313,10 @@ namespace VF.Inspector {
 
         internal RadiusRing GetRadiusRing(Vector3 center, Quaternion rotation, bool minimum) {
             var socket = serialized.targetObject as VRCFuryHapticSocket;
-            var useRadiusOffset = socket != null && (transformPath == null
-                ? socket.useRadiusOffset : socket.guidedPathStops.ElementAtOrDefault(actionIndex)?.useRadiusOffset == true);
+            var useRadiusOffset = socket != null && socket.addLight != VRCFuryHapticSocket.AddLight.None
+                && (transformPath == null
+                    ? socket.useRadiusOffset
+                    : socket.guidedPathStops.ElementAtOrDefault(actionIndex)?.useRadiusOffset == true);
             var offset = (!separateValues || singleValue) && useRadiusOffset
                 ? rotation * Vector3.up : Vector3.zero;
             var limit = !singleValue && offset != Vector3.zero && socket.maxRadiusOffset > 0
@@ -352,10 +364,12 @@ namespace VF.Inspector {
             using (new Handles.DrawingScope(gizmoColor, Matrix4x4.identity)) {
                 var socket = serialized.targetObject as VRCFuryHapticSocket;
                 var socketCenter = socket != null
-                    ? (new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket).Item2).position
+                    ? (new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket)).position
                     : center;
-                var path = socket != null && socket.guidedPathStops.Any(s => s?.transform != null)
-                    ? new SocketDepthPath(socket, socketCenter, rotation, center - socketCenter) : null;
+                var nodes = socket != null ? VRCFuryHapticSocketBaker.GetDeformationNodes(socket, null) : null;
+                var path = nodes?.Any(node => node.source != null) == true
+                    ? new SocketDepthPath(socket, socketCenter, rotation, center - socketCenter, nodes)
+                    : null;
                 var axis = rotation * Vector3.forward;
                 var position = center + axis * depth;
                 if (path != null) (position, axis) = path.Sample(depth);
@@ -382,7 +396,11 @@ namespace VF.Inspector {
                 );
                 VRCFuryGizmoUtils.DrawText(
                     position,
-                    $"D{actionIndex + 1} {(minimum ? "Fully On" : "Off")}",
+                    Tr(
+                        "depthActionSlider.d",
+                        actionIndex + 1,
+                        minimum ? Tr("depthActionSlider.fullyOn") : Tr("depthActionSlider.off")
+                    ),
                     Handles.color,
                     left: true
                 );
@@ -413,18 +431,20 @@ namespace VF.Inspector {
                 VRCFuryHapticSocket socket,
                 Vector3 center,
                 Quaternion rotation,
-                Vector3 radialOffset = default
+                Vector3 radialOffset = default,
+                VRCFuryHapticSocket.DeformationNode[] nodes = null
             ) {
                 this.radialOffset = radialOffset;
-                var frame = new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket).Item2;
+                var frame = new TransformData(socket.owner()) * VRCFuryHapticSocketEditor.GetSocketTransformLocal(socket);
                 var offset = center - frame.position;
                 var previous = new TransformData(center, rotation);
                 entranceForward = rotation * Vector3.forward;
                 points.Add(center);
                 distances.Add(0);
-                foreach (var stop in socket.guidedPathStops.Take(SpsTags.MaxUserPathStops)) {
-                    if (stop?.transform == null) continue;
-                    var next = new TransformData(stop.transform).WithPosition(stop.transform.position + offset);
+                nodes ??= VRCFuryHapticSocketBaker.GetDeformationNodes(socket, null);
+                foreach (var node in nodes) {
+                    if (node.source == null) continue;
+                    var next = new TransformData(node.source).WithPosition(node.source.position + offset);
                     var samples = Handles.MakeBezierPoints(
                         previous.position,
                         next.position,
@@ -531,8 +551,8 @@ namespace VF.Inspector {
             var reference = transformPath == null ? owner.transform
                 : serialized.FindProperty(transformPath)?.objectReferenceValue as Transform;
             var scale = reference != null ? reference.lossyScale.x : 0;
-            minMeters.text = $"{value.x * scale:G4} m";
-            maxMeters.text = $"{value.y * scale:G4} m";
+            minMeters.text = Tr("depthActionSlider.m", value.x * scale);
+            maxMeters.text = Tr("depthActionSlider.m", value.y * scale);
         }
 
         private void Changed(Vector2 newValue) {

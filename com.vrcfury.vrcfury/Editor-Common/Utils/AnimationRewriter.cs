@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 using VF.Utils.Controller;
 using Object = UnityEngine.Object;
@@ -9,13 +10,15 @@ namespace VF.Utils {
     internal class AnimationRewriter {
         public delegate (VFBinding, FloatOrObjectCurve, bool) CurveRewriter(VFBinding binding, FloatOrObjectCurve curve);
 
-        public static AnimationRewriter RewriteBinding(Func<VFBinding, VFBinding?> rewrite) {
-            var output = RewriteCurve((binding, curve) => {
+        public static AnimationRewriter RewriteBinding(
+            Func<VFBinding, VFBinding?> rewrite,
+            Func<VFBinding, bool> matches = null
+        ) {
+            return new AnimationRewriter((binding, curve) => {
                 var newBinding = rewrite(binding);
                 if (!newBinding.HasValue) return (binding, null, false);
                 return (newBinding.Value, curve, false);
-            });
-            return output;
+            }, matches);
         }
 
         public static AnimationRewriter RewriteCurve(CurveRewriter rewrite) {
@@ -25,17 +28,18 @@ namespace VF.Utils {
         public static AnimationRewriter RewriteObject(Func<Object,Object> rewrite) {
             return RewriteCurve((binding, curve) => {
                 if (curve.IsFloat) return (binding, curve, false);
-                var changed = false;
-                var newCurve = curve.ObjectCurve.Select(frame => {
-                    if (frame.value == null) return frame;
+                var frames = curve.ObjectCurve;
+                ObjectReferenceKeyframe[] updated = null;
+                for (var i = 0; i < frames.Length; i++) {
+                    var frame = frames[i];
+                    if (frame.value == null) continue;
                     var newValue = rewrite(frame.value);
-                    if (newValue != frame.value) {
-                        frame.value = newValue;
-                        changed = true;
-                    }
-                    return frame;
-                }).ToArray();
-                return (binding, newCurve, changed);
+                    if (newValue == frame.value) continue;
+                    updated ??= frames.ToArray();
+                    frame.value = newValue;
+                    updated[i] = frame;
+                }
+                return updated == null ? (binding, curve, false) : (binding, updated, true);
             });
         }
 
@@ -48,7 +52,8 @@ namespace VF.Utils {
                 foreach (var rewriter in rewriters) {
                     if (curve == null) break;
                     bool u;
-                    (binding,curve,u) = rewriter.RewriteOne(binding, curve);
+                    if (rewriter.Matches != null && !rewriter.Matches(binding)) continue;
+                    (binding,curve,u) = rewriter.RewriteMatchedCurve(binding, curve);
                     curveUpdated |= u;
                 }
                 return (binding,curve,curveUpdated);
@@ -56,18 +61,12 @@ namespace VF.Utils {
             return output;
         }
 
-        private readonly CurveRewriter curveRewriter;
+        internal readonly CurveRewriter RewriteMatchedCurve;
+        internal readonly Func<VFBinding, bool> Matches;
 
-        private AnimationRewriter(CurveRewriter curveRewriter) {
-            this.curveRewriter = curveRewriter;
-        }
-
-        private (VFBinding, FloatOrObjectCurve, bool) RewriteOne(VFBinding binding, FloatOrObjectCurve curve) {
-            return curveRewriter(binding, curve);
-        }
-
-        internal (VFBinding, FloatOrObjectCurve, bool) RewriteOneForLoaded(VFBinding binding, FloatOrObjectCurve curve) {
-            return RewriteOne(binding, curve);
+        private AnimationRewriter(CurveRewriter curveRewriter, Func<VFBinding, bool> matches = null) {
+            RewriteMatchedCurve = curveRewriter;
+            Matches = matches;
         }
 
         public void Rewrite(VFClip clip) {

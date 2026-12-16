@@ -1,8 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Utils;
@@ -19,12 +19,16 @@ namespace VF.Service {
 
         [FeatureBuilderAction(FeatureOrder.FixMipmapStreaming)]
         public void Apply() {
+            ShaderExtensions.WithAsyncCompilationDuringBuild(FixMaterials);
+        }
+
+        private void FixMaterials() {
             var texCache = new Dictionary<Texture2D, Texture2D>();
             Texture2D OptimizeTexture(Texture2D original) {
                 if (texCache.TryGetValue(original, out var output)) return output;
-                if (original.mipmapCount > 1 && !original.streamingMipmaps) {
-                    output = original.Clone("Needed to enable mipmap streaming on texture to make VRCSDK happy");
-                    var so = new SerializedObject(output);
+                if (NeedsStreaming(original)) {
+                    output = original.Clone(Tr("fixMipmapStreamingService.enabledMipmapStreaming"));
+                    using var so = new SerializedObject(output);
                     so.FindProperty("m_StreamingMipmaps").boolValue = true;
                     so.FindProperty("m_StreamingMipmapsPriority").intValue = 0;
                     so.ApplyModifiedPropertiesWithoutUndo();
@@ -35,17 +39,16 @@ namespace VF.Service {
             }
 
             var matCache = new Dictionary<Material, Material>();
+            var textureProperties = new List<int>();
             Material OptimizeMat(Material original) {
                 if (original == null) return null;
                 if (matCache.TryGetValue(original, out var output)) return output;
+                if (!MayNeedStreaming(original, textureProperties)) return matCache[original] = original;
                 output = original;
-                foreach (var propertyName in original.shader.GetPropertyNames(ShaderPropertyType.Texture)) {
-                    if (!original.TryGetTextureFast(propertyName, out var texture)) continue;
-                    var oldTexture = texture as Texture2D;
-                    if (oldTexture == null) continue;
+                foreach (var (propertyName, oldTexture) in original.GetTexture2DProperties()) {
                     var newTexture = OptimizeTexture(oldTexture);
                     if (oldTexture != newTexture) {
-                        output = output.Clone($"Needed to swap texture {oldTexture.name} to a copy that has mipmap streaming enabled");
+                        output = output.Clone(Tr("fixMipmapStreamingService.replacedWithACopy", oldTexture.name));
                         output.SetTextureFast(propertyName, newTexture);
                     }
                 }
@@ -59,6 +62,27 @@ namespace VF.Service {
             var clipRewriter = AnimationRewriter.RewriteObject(o => (o is Material m) ? OptimizeMat(m) : o);
             foreach (var controller in controllers.GetAllUsedControllers()) {
                 controller.Rewrite(clipRewriter);
+            }
+        }
+
+        private static bool NeedsStreaming(Texture2D texture) => texture.mipmapCount > 1 && !texture.streamingMipmaps;
+
+        /**
+         * Most materials already pass. Check their textures directly before paying to
+         * serialize a whole material to find the slots to rewrite. Variants use the
+         * existing slot lookup to resolve inherited assignments and overrides.
+         */
+        private static bool MayNeedStreaming(Material material, List<int> propertyIds) {
+            if (material.shader == null || material.parent != null) return true;
+            try {
+                propertyIds.Clear();
+                material.GetTexturePropertyNameIDs(propertyIds);
+                foreach (var id in propertyIds) {
+                    if (material.GetTexture(id) is Texture2D texture && NeedsStreaming(texture)) return true;
+                }
+                return false;
+            } catch (UnityException) {
+                return true;
             }
         }
     }

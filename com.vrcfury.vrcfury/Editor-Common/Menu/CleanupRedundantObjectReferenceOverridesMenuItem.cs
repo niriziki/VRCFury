@@ -1,53 +1,38 @@
 using System.Collections.Generic;
-using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using VF.Hooks;
 using VF.Utils;
+using static VF.Localization.VFLocale;
 
 namespace VF.Menu {
     internal static class CleanupRedundantObjectReferenceOverridesMenuItem {
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.cleanupRedundantObjectReferenceOverrides, priority = MenuItems.cleanupRedundantObjectReferenceOverridesPriority)]
-        private static void Run() {
-            VRCFuryBuildContext.Run(() => {
-                var roots = GetSelectedRoots();
-                if (roots.Count == 0) return;
+        [VFInit]
+        private static void InitHierarchyMenu() {
+            EditorMenuHook.AddHierarchyCommand(
+                "cleanupRedundantObjectReferenceOverridesMenuItem.cleanupRedundantObjectReference",
+                obj => PrefabUtility.IsPartOfPrefabInstance(obj),
+                obj => Run(obj)
+            );
+        }
 
+        private static void Run(VFGameObject root) {
+            VRCFuryBuildContext.Run(() => {
                 if (!DialogUtils.DisplayDialog(
-                        "Cleanup Redundant Object Reference Overrides",
-                        "This utility will revert prefab overrides in the selected hierarchy when the current value already matches the source prefab value.\n\nContinue?",
-                        "Yes",
-                        "Cancel"
+                        Tr("cleanupRedundantObjectReferenceOverridesMenuItem.cleanupRedundantObjectReference"),
+                        Tr("cleanupRedundantObjectReferenceOverridesMenuItem.thisUtilityWillRevert"),
+                        Tr("common.yes"),
+                        Tr("common.cancel")
                     )) return;
 
-                var reverted = 0;
-                foreach (var root in roots) {
-                    reverted += Cleanup(root);
-                }
+                var reverted = Cleanup(root);
 
                 DialogUtils.DisplayDialog(
-                    "Cleanup Redundant Object Reference Overrides",
-                    $"Reverted {reverted} redundant object reference override{(reverted == 1 ? "" : "s")}.",
-                    "Ok"
+                    Tr("cleanupRedundantObjectReferenceOverridesMenuItem.cleanupRedundantObjectReference"),
+                    Tr("cleanupRedundantObjectReferences.result", reverted),
+                    Tr("common.ok")
                 );
             });
-        }
-
-        [MenuItem(MenuItems.cleanupRedundantObjectReferenceOverrides, true)]
-        private static bool Validate() {
-            return Selection.gameObjects.Any(go => go != null);
-        }
-
-        private static List<VFGameObject> GetSelectedRoots() {
-            var selected = Selection.gameObjects
-                .Where(go => go != null)
-                .Select(go => go.asVf())
-                .Distinct()
-                .ToList();
-
-            return selected
-                .Where(go => !selected.Any(other => other != go && go.IsSameOrChildOf(other)))
-                .ToList();
         }
 
         private static int Cleanup(VFGameObject root) {
@@ -67,8 +52,8 @@ namespace VF.Menu {
             var sourceComponent = PrefabUtility.GetCorrespondingObjectFromSource(component);
             if (sourceComponent == null) return 0;
 
-            var so = new SerializedObject(component);
-            var sourceSo = new SerializedObject(sourceComponent);
+            using var so = new SerializedObject(component);
+            using var sourceSo = new SerializedObject(sourceComponent);
             var revertPaths = new List<string>();
 
             foreach (var prop in so.IterateFast()) {
@@ -85,7 +70,7 @@ namespace VF.Menu {
 
             var reverted = 0;
             foreach (var path in revertPaths) {
-                var revertSo = new SerializedObject(component);
+                using var revertSo = new SerializedObject(component);
                 var revertProp = revertSo.FindProperty(path);
                 if (revertProp == null) continue;
                 if (!revertProp.prefabOverride) continue;

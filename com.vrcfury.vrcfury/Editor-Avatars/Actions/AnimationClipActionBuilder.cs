@@ -1,4 +1,6 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Immutable;
+using System.Linq;
 using JetBrains.Annotations;
 using UnityEditor;
 using UnityEngine;
@@ -14,8 +16,7 @@ using VF.Utils;
 using VF.Utils.Controller;
 
 namespace VF.Actions {
-    [FeatureTitle("Animation Clip")]
-    [FeatureHideTitleInEditor]
+    [FeatureTitle("animationClipActionBuilder.title")]
     internal class AnimationClipActionBuilder : ActionBuilder<AnimationClipAction> {
         [VFAutowired] private readonly VFGameObject avatarObject;
         [VFAutowired] [CanBeNull] private readonly FullBodyEmoteService fullBodyEmoteService;
@@ -52,13 +53,12 @@ namespace VF.Actions {
         [FeatureEditor]
         public static VisualElement Editor(SerializedProperty prop, VFGameObject componentObject) {
             var row = new VisualElement().Row();
-            row.Add(VRCFuryActionDrawer.Title("Animation Clip").FlexBasis(100));
             var clipProp = prop.FindPropertyRelative("clip");
             row.Add(VRCFuryEditorUtils.Prop(clipProp).FlexGrow(1));
             row.Add(new Button(() => {
                 var clip = (clipProp.GetObject() as GuidAnimationClip)?.Get();
                 if (clip == null) {
-                    var newPath = EditorUtility.SaveFilePanelInProject("VRCFury Recorder", "New Animation", "anim", "Path to new animation");
+                    var newPath = EditorUtility.SaveFilePanelInProject(Tr("animationClipActionBuilder.vrcfuryRecorder"), Tr("animationClipActionBuilder.newAnimation"), "anim", Tr("animationClipActionBuilder.pathToNewAnimation"));
                     if (string.IsNullOrEmpty(newPath)) return;
                     clip = VFClip.Create().Save(componentObject) as AnimationClip;
                     VRCFuryAssetDatabase.SaveAsset(clip, newPath);
@@ -66,7 +66,7 @@ namespace VF.Actions {
                     clipProp.serializedObject.ApplyModifiedProperties();
                 }
                 RecorderUtils.Record(clip, componentObject);
-            }) { text = "Record" });
+            }) { text = Tr("animationClipActionBuilder.record") });
             return row;
         }
         
@@ -79,15 +79,12 @@ namespace VF.Actions {
             if (types.Contains(VFBinding.MuscleBindingType.Body)) {
                 types = ImmutableHashSet.Create(VFBinding.MuscleBindingType.Body);
             }
-            var copy = clip.Clone() as VFClip;
-            foreach (var muscleType in types) {
-                var trigger = fullBodyEmoteService.AddClip(copy, muscleType);
+            // Copy each emote before adding its triggers to the original FX clip.
+            var triggers = types.Select(muscleType => fullBodyEmoteService.AddClip(clip, muscleType)).ToArray();
+            foreach (var trigger in triggers) {
                 clip.SetAap(trigger, 1);
             }
-            clip.Rewrite(AnimationRewriter.RewriteBinding(b => {
-                if (b.GetPropType() == EditorCurveBindingType.Muscle) return null;
-                return b;
-            }));
+            clip.RemoveBindings(b => b.GetPropType() == EditorCurveBindingType.Muscle);
         }
     }
 }

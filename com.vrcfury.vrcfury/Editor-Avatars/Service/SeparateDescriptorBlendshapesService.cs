@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,8 +27,7 @@ namespace VF.Service {
                 .SelectMany(controller => controller.GetManagedLayers())
                 .SelectMany(layer => new AnimatorIterator.Clips().From(layer))
                 .Distinct()
-                .SelectMany(clip => clip.GetFloatBindings())
-                .Where(IsBlendshape)
+                .SelectMany(clip => clip.GetFloatBindings(IsBlendshape))
                 .Select(binding => (binding.target, name: binding.propertyName.Substring(Prefix.Length)))
                 .Distinct()
                 .ToLookup(shape => shape.target, shape => shape.name);
@@ -36,14 +36,15 @@ namespace VF.Service {
             foreach (var (skin, shapes) in descriptorShapes) {
                 var shared = animated[skin.owner()].Where(name => shapes.Contains(name) && skin.HasBlendshape(name)).ToArray();
                 if (shared.Length == 0) continue;
-                var mesh = skin.GetMutableMesh("Needed to separate descriptor blendshapes from animations", forceClone: true);
+                var mesh = skin.GetMutableMesh(Tr("separateDescriptorBlendshapesService.separatedDescriptorBlendshapesFrom"), forceClone: true);
                 var reserved = skin.GetBlendshapeNames().ToHashSet();
+                var frames = new BlendshapeUtils.BlendshapeFrameBuffer(mesh.vertexCount);
                 foreach (var name in shared) {
                     var originalIndex = mesh.GetBlendShapeIndex(name);
                     var weight = skin.GetBlendShapeWeight(originalIndex);
                     var copyName = ("VF_Animated_" + name).MakeUnique(reserved);
                     reserved.Add(copyName);
-                    new BlendshapeUtils.BlendshapeFrames(mesh, originalIndex).SaveTo(mesh, copyName);
+                    frames.CopyShape(mesh, originalIndex, mesh, copyName);
                     // Move the resting weight with the animations to preserve the initial pose.
                     skin.SetBlendShapeWeight(mesh.GetBlendShapeIndex(copyName), weight);
                     skin.SetBlendShapeWeight(originalIndex, 0);
@@ -53,9 +54,12 @@ namespace VF.Service {
             }
 
             if (rewrites.Count == 0) return;
-            var rewrite = AnimationRewriter.RewriteBinding(binding =>
-                IsBlendshape(binding) && rewrites.TryGetValue((binding.target, binding.propertyName), out var name)
-                    ? binding.WithPropertyName(name) : binding);
+            var rewrite = AnimationRewriter.RewriteBinding(
+                binding => rewrites.TryGetValue((binding.target, binding.propertyName), out var name)
+                    ? binding.WithPropertyName(name)
+                    : binding,
+                IsBlendshape
+            );
             // Move every curve on a conflicting shape so their layer priority is preserved.
             foreach (var clip in allClips.GetAllClips()
                 .Concat(animators.GetSubControllers().SelectMany(pair => pair.controller.GetClips())).Distinct()) {
@@ -63,9 +67,9 @@ namespace VF.Service {
             }
         }
 
-        private static bool IsBlendshape(VFBinding binding) => binding.target != null
-            && binding.type == typeof(SkinnedMeshRenderer)
-            && binding.propertyName.StartsWith(Prefix, StringComparison.Ordinal);
+        private static bool IsBlendshape(VFBinding binding) => binding.type == typeof(SkinnedMeshRenderer)
+            && binding.propertyName.StartsWith(Prefix, StringComparison.Ordinal)
+            && binding.target != null;
 
         private Dictionary<SkinnedMeshRenderer, HashSet<string>> GetDescriptorShapes() {
             var output = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();

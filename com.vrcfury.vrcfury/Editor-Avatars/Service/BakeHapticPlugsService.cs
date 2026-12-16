@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using Party = VF.Builder.Haptics.SelfAndOthersReceiverService.Party;
 using System;
 using System.Collections.Generic;
@@ -6,7 +7,6 @@ using UnityEngine;
 using VF.Builder;
 using VF.Builder.Haptics;
 using VF.Component;
-using VF.Exceptions;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Inspector;
@@ -40,11 +40,15 @@ namespace VF.Service {
         [VFAutowired] private readonly SpsPlugRadiusService plugRadiusService;
         [VFAutowired] private readonly SpsPlugMeasurementsService plugMeasurements;
         [VFAutowired] private readonly ParameterInjectService parameterInjectService;
+        [VFAutowired] private readonly SpsConfigurer spsConfigurer;
+        [VFAutowired] private readonly WorkLogService workLog;
+        [VFAutowired] private readonly AnimationBindingReportService bindingReport;
         private VFAvatarController fx => controllers.GetFx();
 
 
         private readonly Dictionary<VRCFuryHapticPlug, VRCFuryHapticPlugEditor.BakeResult> bakeResults =
             new Dictionary<VRCFuryHapticPlug, VRCFuryHapticPlugEditor.BakeResult>();
+        private readonly List<Action> finishRendererSwaps = new();
 
         public IEnumerable<(VRCFuryHapticPlug plug, VFGameObject bakeRoot)> GetBakedPlugs() =>
             bakeResults.Select(pair => (pair.Key, pair.Value.bakeRoot));
@@ -56,25 +60,54 @@ namespace VF.Service {
         [FeatureBuilderAction(FeatureOrder.BakeHapticPlugs)]
         public void ApplyEarlyBake() {
             var usedRenderers = new Dictionary<VFGameObject, VRCFuryHapticPlug>();
+            var report = new List<string>();
+            var desktop = BuildTargetUtils.IsDesktop();
+            var legacy = spsOptions.GetOptions().legacySocketCompatibility;
             foreach (var plug in avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticPlug>()) {
-                try {
+                BuildScope.Run(Tr("bakeHapticPlugsService.spsPlugOn", plug.owner().GetDebugPath()), () => {
                     PhysboneUtils.RemoveFromPhysbones(plug.owner());
-                    if (!BuildTargetUtils.IsDesktop()) continue;
+                    var path = plug.owner().GetPath(avatarObject, true);
+                    if (!desktop) {
+                        report.Add(Tr("bakeHapticPlugsService.plugBakeSkippedOn", path));
+                        return;
+                    }
 
-                    bakeResults[plug] = plugBaker.Bake(plug, usedRenderers, deferMaterialConfig: true,
-                        legacySocketCompatibility: spsOptions.GetOptions().legacySocketCompatibility);
-                    bakeResults[plug].bakeRoot.active = plug.spsAnimatedEnabled > 0;
+                    var baked = plugBaker.Bake(
+                        plug,
+                        usedRenderers,
+                        deferMaterialConfig: true,
+                        legacySocketCompatibility: legacy,
+                        finishRendererSwaps: finishRendererSwaps
+                    );
+                    bakeResults[plug] = baked;
+                    var deformation = plug.enableSps
+                        ? Tr("bakeHapticPlugsService.deformationRendererCount", baked.renderers.Count)
+                        : Tr("bakeHapticPlugsService.deformationDisabled");
+                    var compatibility = legacy
+                        ? Tr("bakeHapticPlugsService.legacySocketCompatibilityEnabled")
+                        : Tr("bakeHapticPlugsService.legacySocketCompatibilityDisabled");
+                    report.Add(
+                        Tr(
+                            "bakeHapticPlugsService.bakedLengthMBaked",
+                            path,
+                            baked.worldLength,
+                            baked.worldRadius,
+                            deformation,
+                            compatibility
+                        )
+                    );
+                    baked.bakeRoot.active = plug.spsAnimatedEnabled > 0;
                     channels.Register(plug, new Lazy<VFBlendTreeDirect>(() => objectTrees.Get(bakeResults[plug].bakeRoot)));
 
-                    var postBakeClip = actionClipService.LoadStateAdv("sps_postbake", plug.postBakeActions, plug.owner());
-                    restingState.ApplyClipToRestingState(
-                        postBakeClip.onClip.EvaluateMotion(1).FlattenToClip(VFMotionFlattenMode.DefaultVisibleClips),
-                        owner: "Post-bake clip for plug on " + plug.owner().GetPath(avatarObject)
-                    );
-                } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build SPS Plug: {plug.owner().GetDebugPath()}", e);
-                }
+                    BuildScope.Run(Tr("bakeHapticPlugsService.postBakeClip"), () => {
+                        var postBakeClip = actionClipService.LoadStateAdv("sps_postbake", plug.postBakeActions, plug.owner());
+                        restingState.ApplyClipToRestingState(
+                            postBakeClip.onClip.EvaluateMotion(1).FlattenToClip(VFMotionFlattenMode.DefaultVisibleClips)
+                        );
+                    });
+                });
             }
+            if (report.Count > 0) workLog.AddSection(Tr("bakeHapticPlugsService.spsPlugBakeReport"), report.Join('\n'));
         }
 
         [FeatureBuilderAction]
@@ -87,12 +120,11 @@ namespace VF.Service {
             var addDpsTipLight = options.legacySocketCompatibility && options.addDpsTipLight;
 
             foreach (var plug in plugs) {
-                try {
-                    if (!bakeResults.TryGetValue(plug, out var bakeInfo)) continue;
-                    ApplyPlug(plug, bakeInfo, addDpsTipLight, usedNames);
-                } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build SPS Plug: {plug.owner().GetPath(avatarObject)}", e);
-                }
+                if (!bakeResults.TryGetValue(plug, out var bakeInfo)) continue;
+                BuildScope.Run(
+                    Tr("bakeHapticPlugsService.spsPlugOn", plug.owner().GetDebugPath()),
+                    () => ApplyPlug(plug, bakeInfo, addDpsTipLight, usedNames)
+                );
             }
         }
         
@@ -103,7 +135,6 @@ namespace VF.Service {
             ISet<string> usedNames
         ) {
             var name = HapticUtils.MakeUniqueOgbId(usedNames, bakeInfo.oscId);
-            Debug.Log("Baking haptic component in " + plug.owner().GetDebugPath() + " as " + name);
 
             var bakeRoot = bakeInfo.bakeRoot;
             var renderers = bakeInfo.renderers;
@@ -179,6 +210,7 @@ namespace VF.Service {
                         skin = r.renderer,
                         bakeRoot = bakeRoot,
                         configureMaterial = r.configureMaterial,
+                        shouldPatchMaterial = r.shouldPatchMaterial,
                         spsBlendshapes = r.spsBlendshapes
                     });
                 }
@@ -257,6 +289,7 @@ namespace VF.Service {
             public Renderer skin;
             public VFGameObject bakeRoot;
             public Func<int, Material, Material> configureMaterial;
+            public Func<int, bool> shouldPatchMaterial;
             public IList<string> spsBlendshapes;
         }
         private readonly List<SpsRewriteToDo> spsRewritesToDo = new List<SpsRewriteToDo>();
@@ -276,28 +309,96 @@ namespace VF.Service {
 
         public IList<SpsRewriteToDo> GetSpsRewrites() => spsRewritesToDo;
 
+        private static VFBinding GetRendererBinding(VFBinding binding, Renderer renderer) {
+            return binding.type == typeof(MeshRenderer) && renderer is SkinnedMeshRenderer
+                ? binding.WithType(typeof(SkinnedMeshRenderer))
+                : binding;
+        }
+
+        private bool TryGetSpsMaterialSlot(VFBinding rendererBinding, SpsRewriteToDo rewrite, out int slot) {
+            return avatarBindingStateService.TryParseMaterialSlot(rendererBinding, out _, out slot)
+                   && rewrite.shouldPatchMaterial(slot);
+        }
+
+        private IEnumerable<Material> GetSpsMaterials(IEnumerable<VFClip> clips) {
+            // Lock both the current materials and animated swaps before patching them.
+            var byObject = spsRewritesToDo.ToLookup(rewrite => rewrite.skin.owner());
+            foreach (var rewrite in spsRewritesToDo) {
+                var materials = rewrite.skin.sharedMaterials;
+                for (var slot = 0; slot < materials.Length; slot++) {
+                    var material = materials[slot];
+                    if (material != null && rewrite.shouldPatchMaterial(slot)) {
+                        yield return material;
+                    }
+                }
+            }
+
+            foreach (var clip in clips) {
+                foreach (var binding in clip.GetObjectBindings()) {
+                    if (binding.target == null) continue;
+                    foreach (var rewrite in byObject[binding.target]) {
+                        var rendererBinding = GetRendererBinding(binding, rewrite.skin);
+                        if (!TryGetSpsMaterialSlot(rendererBinding, rewrite, out _)) continue;
+                        foreach (var key in clip.GetObjectCurve(binding)) {
+                            if (key.value is Material material && material != null) {
+                                yield return material;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         [FeatureBuilderAction(FeatureOrder.HapticsAnimationRewrites)]
         public void ApplySpsRewrites() {
+            foreach (var finish in finishRendererSwaps) finish();
+            finishRendererSwaps.Clear();
+            if (bakeResults.Count == 0 && spsRewritesToDo.Count == 0) return;
+
+            // The generated Enable SPS clips only target baked objects, so they need no rewrites.
+            var clips = allClipsService.GetAllClips();
             // Enable SPS also controls non-deforming plugs, which have no renderer rewrites.
-            foreach (var clip in allClipsService.GetAllClips()) {
-                foreach (var (binding, curve) in clip.GetFloatCurves()) {
-                    if (binding.type != typeof(VRCFuryHapticPlug) || binding.propertyName != "spsAnimatedEnabled") continue;
+            foreach (var clip in clips) {
+                foreach (var (binding, curve) in clip.GetFloatCurves(
+                    b => b.type == typeof(VRCFuryHapticPlug) && b.propertyName == "spsAnimatedEnabled"
+                )) {
                     var plug = binding.target?.GetComponent<VRCFuryHapticPlug>();
                     if (plug != null && bakeResults.ContainsKey(plug)) clip.SetAap(GetEnabledWeight(plug), curve);
                 }
             }
+            if (spsRewritesToDo.Count == 0) return;
+            MaterialLocker.TryLockBatch(GetSpsMaterials(clips));
+            var report = new List<string>();
             foreach (var rewrite in spsRewritesToDo) {
-                try {
-                    allClipsService.GetAllClips().ForEach(clip => RewriteClipForSps(clip, rewrite));
+                var rendererObject = rewrite.skin.owner();
+                BuildScope.Run(Tr(
+                    "bakeHapticPlugsService.patchingMaterialsForSps",
+                    rewrite.plugObject.GetDebugPath()
+                ), () => {
+                    foreach (var clip in clips) {
+                        RewriteClipForSps(clip, rewrite);
+                    }
 
-                    rewrite.skin.sharedMaterials = rewrite.skin.sharedMaterials
+                    var materials = rewrite.skin.sharedMaterials;
+                    rewrite.skin.sharedMaterials = materials
                         .Select((mat,slotNum) => rewrite.configureMaterial(slotNum, mat))
                         .ToArray();
-                } catch (Exception e) {
-                    throw new ExceptionWithCause(
-                        $"Failed to patch materials for SPS Plug: {rewrite.plugObject.GetDebugPath()}", e);
-                }
+                    var rendererPath = rendererObject.GetDebugPath();
+                    report.Add($"* {rendererPath}");
+                    if (materials.Length == 0) report.Add(Tr("bakeHapticPlugsService.skippedBecauseTheRenderer"));
+                    for (var slot = 0; slot < materials.Length; slot++) {
+                        var material = materials[slot];
+                        if (material == null) {
+                            report.Add(Tr("bakeHapticPlugsService.slotSkippedBecauseIt", slot));
+                        } else if (!rewrite.shouldPatchMaterial(slot)) {
+                            report.Add(Tr("bakeHapticPlugsService.slotSkippedBecauseThe", slot, material.name));
+                        } else {
+                            report.Add(Tr("bakeHapticPlugsService.slotPatchedForSps", slot, material.name));
+                        }
+                    }
+                });
             }
+            workLog.AddSection(Tr("bakeHapticPlugsService.spsPlugMaterials"), report.Join('\n'));
         }
 
         // Wrapper so SpsExternalAnimationRewritePass can run the same rewrite on
@@ -324,10 +425,18 @@ namespace VF.Service {
                             clip.SetAap(GetEnabledWeight(rewrite.plugObject.GetComponent<VRCFuryHapticPlug>()), curve);
                         }
 
-                        if (isRendererBinding
-                            && binding.type == typeof(MeshRenderer)
-                            && rewrite.skin is SkinnedMeshRenderer) {
-                            finalBinding = binding.WithType(typeof(SkinnedMeshRenderer));
+                        if (isRendererBinding) finalBinding = GetRendererBinding(binding, rewrite.skin);
+                        if (finalBinding.type != binding.type) {
+                            bindingReport.AddChange(
+                                clip,
+                                Tr(
+                                    "bakeHapticPlugsService.retargetedForSpsDeformation",
+                                    rendererObject.GetDebugPath(),
+                                    binding.propertyName,
+                                    binding.type.Name,
+                                    finalBinding.type.Name
+                                )
+                            );
                             clip.SetCurve(binding, null);
                             clip.SetCurve(finalBinding, curve);
                         }
@@ -344,7 +453,7 @@ namespace VF.Service {
                             }
                         }
 
-                        if (!curve.IsFloat && isRendererBinding && avatarBindingStateService.TryParseMaterialSlot(finalBinding, out _, out var slotNum)) {
+                        if (!curve.IsFloat && isRendererBinding && TryGetSpsMaterialSlot(finalBinding, rewrite, out var slotNum)) {
                             var newKeys = curve.ObjectCurve.Select(frame => {
                                 if (frame.value is Material m) frame.value = rewrite.configureMaterial(slotNum, m);
                                 return frame;
@@ -354,11 +463,7 @@ namespace VF.Service {
                     }
                 }
 
-                try {
-                    RewriteClip(clipToRewrite);
-                } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to patch clip: {clipToRewrite.name}", e);
-                }
+                BuildScope.Run(Tr("bakeHapticPlugsService.clip", clipToRewrite.name), () => RewriteClip(clipToRewrite));
             }
         }
     }

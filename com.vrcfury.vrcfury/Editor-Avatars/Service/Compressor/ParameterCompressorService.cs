@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Immutable;
 using System.Linq;
 using VF.Injector;
 using VF.Model;
@@ -18,6 +19,7 @@ namespace VF.Service.Compressor {
         [VFAutowired] private readonly ParameterCompressorLayerService layerService;
         [VFAutowired] private readonly ParameterPlatformAlignmentService platformAlignmentService;
         [VFAutowired] private readonly SaveAssetsService saveAssetsService;
+        [VFAutowired] private readonly WorkLogService workLog;
 
         public const float BATCH_TIME = 0.1f;
 
@@ -38,14 +40,17 @@ namespace VF.Service.Compressor {
                 if (!expressionParams.IsSameAs(mutated)) {
                     expressionParams.SetParameters(mutated);
                     expressionParams.WorkLog(
-                        $"Updated {mutated.Count} expression parameters while preparing parameter compression"
+                        Tr(
+                            "parameterCompressorService.updatedExpressionParametersWhile",
+                            mutated.Count
+                        )
                     );
                 }
             }
 
             var decision = decisionWithInfo.decision;
             if (!decision.compress.Any()) {
-                saveAssetsService.Run(Enumerable.Empty<VFAvatarController>());
+                saveAssetsService.SaveCompressionChanges();
                 return;
             }
 
@@ -53,7 +58,10 @@ namespace VF.Service.Compressor {
 
             layerService.BuildLayer(decision, actionController);
             actionController.WorkLog(
-                $"Added parameter compression logic to Action controller for {decision.compress.Count} parameters"
+                Tr(
+                    "parameterCompressorService.addedParameterCompressionLogic",
+                    decision.compress.Count
+                )
             );
             
             var compressNames = decision.compress.Select(p => p.name).ToImmutableHashSet();
@@ -62,21 +70,23 @@ namespace VF.Service.Compressor {
             }
             var newCost = expressionParams.CalcTotalCost();
             expressionParams.WorkLog(
-                $"Compressed {decision.compress.Count} expression parameters to fit VRChat limits ({originalCost} bits to {newCost} bits)"
+                Tr(
+                    "parameterCompressorService.compressedExpressionParametersTo",
+                    decision.compress.Count,
+                    originalCost,
+                    newCost
+                )
             );
-
             actionController.UpgradeWrongParamTypes();
             expressionParams.Dirty();
-            CreateDebugInfo(decisionWithInfo, originalCost, newCost);
-            saveAssetsService.Run(new[] { actionController });
+            ReportCompression(decisionWithInfo, originalCost, newCost);
+            saveAssetsService.SaveCompressionChanges(actionController);
         }
 
-        private void CreateDebugInfo(ParameterCompressorSolverOutput decisionWithInfo, int originalCost, int newCost) {
+        private void ReportCompression(ParameterCompressorSolverOutput decisionWithInfo, int originalCost, int newCost) {
             var options = decisionWithInfo.options;
             var decision = decisionWithInfo.decision;
             var types = options.FormatTypes();
-
-            var paramWarnings = decisionWithInfo.FormatWarnings(100);
 
             var batchCount = decision.GetBatchCount();
             // account for the extra frame hack needed in the layer generator, which can add half a frame per batch. Assume 30fps.
@@ -84,23 +94,42 @@ namespace VF.Service.Compressor {
             // Assume we just missed to the batch, so it has to do 2 full loops
             var maxSyncTime = minSyncTime * 2;
 
+            var summary =
+                Tr(
+                    "parameterCompressorService.vrcfuryCompressedTheParameters",
+                    FormatBitsPlural(originalCost),
+                    FormatBitsPlural(newCost),
+                    string.IsNullOrEmpty(types) ? "" : "\n" + Tr("parameterCompressorService.compressedControlTypes", types),
+                    minSyncTime,
+                    maxSyncTime,
+                    decision.boolSlots,
+                    decision.numberSlots,
+                    batchCount
+                );
+
+            string IncludeWarnings(int? maxCount = null) {
+                var warnings = decisionWithInfo.FormatWarnings(maxCount);
+                return string.IsNullOrEmpty(warnings) ? summary : $"{summary}\n\n{warnings}";
+            }
+
             var debug = avatarObject.AddComponent<VRCFuryDebugInfo>();
-            debug.title = "Parameter Compressor";
-            debug.debugInfo =
-                "VRCFury compressed the parameters on this avatar to make them fit VRC's limit."
-                + $"\n\nOld Total: {FormatBitsPlural(originalCost)}"
-                + $"\nNew Total: {FormatBitsPlural(newCost)}"
-                + (!string.IsNullOrEmpty(types) ? $"\nCompressed types: {types}" : "")
-                + $"\nSync delay: {minSyncTime.ToString("N1")} - {maxSyncTime.ToString("N1")} seconds"
-                + $"\nBools per batch: {decision.boolSlots}"
-                + $"\nNumbers per batch: {decision.numberSlots}"
-                + $"\nBatches per sync: {batchCount}"
-                + (string.IsNullOrEmpty(paramWarnings) ? "" : $"\n\n{paramWarnings}");
+            debug.title = Tr("parameterCompressorService.parameterCompressor");
+            debug.debugInfo = IncludeWarnings(100);
             debug.warn = true;
+
+            workLog.AddSection(
+                Tr("parameterCompressorService.parameterCompression"),
+                Tr(
+                    "parameterCompressorService.parametersSentThroughThe",
+                    IncludeWarnings(),
+                    decision.compress.Where(p => !p.name.StartsWith(ParameterPlatformAlignmentService.MissingDesktopParameterPrefix, System.StringComparison.Ordinal))
+                    .Select(p => $"* {p.name} ({p.valueType}, {FormatBitsPlural(p.TypeCost())})").Join('\n')
+                )
+            );
         }
 
         public static string FormatBitsPlural(int numBits) {
-            return numBits + " bit" + (numBits != 1 ? "s" : "");
+            return Tr("parameterCompressorService.bitCount", numBits);
         }
     }
 }

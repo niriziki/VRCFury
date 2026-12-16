@@ -1,8 +1,9 @@
+using static VF.Localization.VFLocale;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -21,11 +22,12 @@ using VRC.SDKBase;
 #endif
 
 namespace VF.Feature {
-    [FeatureTitle("BlendShape Link")]
+    [FeatureTitle("blendShapeLinkBuilder.title")]
     internal class BlendShapeLinkBuilder : FeatureBuilder<BlendShapeLink> {
         [VFAutowired] private readonly VFGameObject avatarObject;
         [VFAutowired] private readonly ControllersService controllers;
         [VFAutowired] private readonly GlobalsService globals;
+        [VFAutowired] private readonly WorkLogService workLog;
 #if VRCSDK_HAS_FACE_TRACKING
         [VFAutowired] private readonly VRCAvatarDescriptor avatar;
         [VFAutowired] private readonly FaceTrackingService faceTracking;
@@ -60,18 +62,16 @@ namespace VF.Feature {
             var content = new VisualElement();
             
             content.Add(VRCFuryEditorUtils.Info(
-                "This feature will link the blendshapes in the specified skinned meshes to a skinned mesh" +
-                " on the avatar base. The default value and any menu items controlling the blendshape" +
-                " will be updated to control these linked objects as well."));
+                Tr("blendShapeLinkBuilder.thisFeatureWillLink")));
             
-            content.Add(VRCFuryEditorUtils.WrappedLabel("Name of skinned mesh object on avatar:"));
+            content.Add(VRCFuryEditorUtils.WrappedLabel(Tr("blendShapeLinkBuilder.nameOfSkinnedMesh")));
             content.Add(VRCFuryEditorUtils.Prop(prop.FindPropertyRelative("baseObj")));
 
-            content.Add(VRCFuryEditorUtils.WrappedLabel("Skinned meshes to link:"));
+            content.Add(VRCFuryEditorUtils.WrappedLabel(Tr("blendShapeLinkBuilder.skinnedMeshesToLink")));
             content.Add(VRCFuryEditorUtils.List(prop.FindPropertyRelative("linkSkins")));
             
             var adv = new Foldout {
-                text = "Advanced Options",
+                text = Tr("blendShapeLinkBuilder.advancedOptions"),
                 value = false
             };
             content.Add(adv);
@@ -80,19 +80,19 @@ namespace VF.Feature {
             var excludes = prop.FindPropertyRelative("excludes");
             var exactMatch = prop.FindPropertyRelative("exactMatch");
 
-            adv.Add(VRCFuryEditorUtils.Prop(includeAll, "Include all blendshapes from base"));
-            adv.Add(VRCFuryEditorUtils.Prop(exactMatch, "Link blendshapes with exact names only"));
+            adv.Add(VRCFuryEditorUtils.Prop(includeAll, Tr("blendShapeLinkBuilder.includeAllBlendshapesFrom")));
+            adv.Add(VRCFuryEditorUtils.Prop(exactMatch, Tr("blendShapeLinkBuilder.linkBlendshapesWithExact")));
             adv.Add(VRCFuryEditorUtils.RefreshOnChange(() => {
                 var o = new VisualElement();
                 if (includeAll.boolValue) {
-                    o.Add(VRCFuryEditorUtils.WrappedLabel("Exclude blendshapes:"));
+                    o.Add(VRCFuryEditorUtils.WrappedLabel(Tr("blendShapeLinkBuilder.excludeBlendshapes")));
                     o.Add(VRCFuryEditorUtils.List(excludes));
                 }
                 
-                o.Add(VRCFuryEditorUtils.WrappedLabel(includeAll.boolValue ? "Additional linked blendshapes:" : "Linked blendshapes:"));
+                o.Add(VRCFuryEditorUtils.WrappedLabel(includeAll.boolValue ? Tr("blendShapeLinkBuilder.additionalLinkedBlendshapes") : Tr("blendShapeLinkBuilder.linkedBlendshapes2")));
                 var header = new VisualElement().Row();
-                header.Add(VRCFuryEditorUtils.WrappedLabel("Name on base").FlexGrow(1));
-                header.Add(VRCFuryEditorUtils.WrappedLabel("Name on linked").FlexGrow(1));
+                header.Add(VRCFuryEditorUtils.WrappedLabel(Tr("blendShapeLinkBuilder.nameOnBase")).FlexGrow(1));
+                header.Add(VRCFuryEditorUtils.WrappedLabel(Tr("blendShapeLinkBuilder.nameOnLinked")).FlexGrow(1));
                 o.Add(header);
                 
                 o.Add(VRCFuryEditorUtils.List(prop.FindPropertyRelative("includes")));
@@ -116,15 +116,15 @@ namespace VF.Feature {
                 BlendshapeActionBuilder.ShowBlendshapeSearchWindow(skins, value => {
                     GUIUtility.systemCopyBuffer = value;
                 });
-            }) { text = "Copy blendshape to clipboard" });
+            }) { text = Tr("blendShapeLinkBuilder.copyBlendshapeToClipboard") });
             
             content.Add(VRCFuryEditorUtils.Debug(refreshMessage: () => {
                 if (avatarObject == null) {
-                    return "Avatar descriptor is missing";
+                    return Tr("blendShapeLinkBuilder.avatarDescriptorIsMissing");
                 }
                 var baseSkin = GetBaseSkin(avatarObject, model);
                 if (!baseSkin) {
-                    return "Base skin could not be found";
+                    return Tr("blendShapeLinkBuilder.baseSkinCouldNot");
                 }
 
                 var linkSkins = GetLinkSkins(model);
@@ -138,11 +138,14 @@ namespace VF.Feature {
                     .ToArray();
 
                 var text = new List<string>();
-                text.Add("Base Skin: " + baseSkin.owner().name);
+                text.Add(Tr("blendShapeLinkBuilder.baseSkin", baseSkin.owner().name));
                 if (linkSkins.Count > 0) {
-                    text.Add("Linked Skins: " + linkSkins.Select(l => l.owner().name).Join(", "));
+                    text.Add(Tr(
+                        "blendShapeLinkBuilder.linkedSkins",
+                        linkSkins.Select(l => l.owner().name).Join(", ")
+                    ));
                 } else {
-                    text.Add("No valid linked skins found");
+                    text.Add(Tr("blendShapeLinkBuilder.noValidLinkedSkins"));
                 }
 
                 if (allMappings.Length > 0) {
@@ -159,9 +162,12 @@ namespace VF.Feature {
                         if (from == to) return from + skinListStr;
                         return from + " > " + to + skinListStr;
                     }
-                    text.Add("Linked Blendshapes:\n" + allMappings.Select(FormatMapping).Join('\n'));
+                    text.Add(Tr(
+                        "blendShapeLinkBuilder.linkedBlendshapes",
+                        allMappings.Select(FormatMapping).Join('\n')
+                    ));
                 } else {
-                    text.Add("No valid mappings found");
+                    text.Add(Tr("blendShapeLinkBuilder.noValidMappingsFound"));
                 }
                 return text.Join('\n');
             }));
@@ -177,62 +183,45 @@ namespace VF.Feature {
         }
 
         private static SkinnedMeshRenderer GetBaseSkin(VFGameObject avatarObject, BlendShapeLink model) {
-            return avatarObject.GetSelfAndAllChildren()
-                .Where(t => t.name == model.baseObj)
-                .Select(t => t.GetComponent<SkinnedMeshRenderer>())
-                .NotNull()
+            return avatarObject.GetComponentsInSelfAndChildren<SkinnedMeshRenderer>()
+                .Where(skin => skin.name == model.baseObj)
                 .OrderBy(skin => skin.owner().GetPath(avatarObject).Length)
                 .FirstOrDefault();
         }
 
-        delegate string Normalizer(string input);
-
         private class FuzzyFinder {
-            private readonly Normalizer[] normalizers;
-            private readonly IDictionary<string, string>[] preNormalized;
+            private readonly ISet<string> exactNames;
+            private readonly Lazy<IDictionary<string, string>> looseNames;
 
-            public FuzzyFinder(ICollection<string> names, params Normalizer[] normalizers) {
-                this.normalizers = normalizers;
-                preNormalized = normalizers.Select(n => PreNormalize(names, n)).ToArray();
+            public FuzzyFinder(ISet<string> names, bool exact) {
+                exactNames = names;
+                if (!exact) looseNames = new Lazy<IDictionary<string, string>>(() => Index(names, Normalize));
             }
 
-            private static IDictionary<string, string> PreNormalize(ICollection<string> names, Normalizer normalizer) {
-                return names
-                    .Select(name => (normalizer(name), name))
-                    .GroupBy(tuple => tuple.Item1)
-                    .Select(group => (group.Key, group.Select(i => i.Item2).ToArray()))
-                    .Where(pair => pair.Item2.Length == 1)
-                    .ToDictionary(pair => pair.Item1, pair => pair.Item2[0]);
+            private static string Normalize(string name) =>
+                string.Concat(name.ToLower().Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+
+            private static IDictionary<string, string> Index(ICollection<string> names, Func<string, string> normalize) {
+                var index = new Dictionary<string, string>();
+                foreach (var name in names) {
+                    var key = normalize(name);
+                    if (!index.TryAdd(key, name)) index[key] = null;
+                }
+                return index;
             }
 
             public string Lookup(string name) {
-                for (var i = 0; i < normalizers.Length; i++) {
-                    var normalizer = normalizers[i];
-                    var preNorm = preNormalized[i];
-                    var normalized = normalizer(name);
-                    if (preNorm.TryGetValue(normalized, out var result)) {
-                        return result;
-                    }
-                }
+                if (exactNames.Contains(name)) return name;
+                if (looseNames != null && looseNames.Value.TryGetValue(Normalize(name), out var result)) return result;
                 return null;
             }
         }
 
         private static VFMultimapSet<string, string> GetMappings(BlendShapeLink model, SkinnedMeshRenderer baseSkin, SkinnedMeshRenderer linkSkin, bool exact) {
-            Normalizer[] normalizers;
-            if (exact) {
-                normalizers = new Normalizer[] { s => s };
-            } else {
-                normalizers = new Normalizer[] {
-                    s => s,
-                    s => Regex.Replace(s.ToLower(), @"\s", ""),
-                };
-            }
-
             var baseBlendshapes = baseSkin.GetBlendshapeNames();
-            var baseBlendshapesLookup = new FuzzyFinder(baseBlendshapes, normalizers);
+            var baseBlendshapesLookup = new FuzzyFinder(baseBlendshapes, exact);
             var linkBlendshapes = linkSkin.GetBlendshapeNames();
-            var linkBlendshapesLookup = new FuzzyFinder(linkBlendshapes, normalizers);
+            var linkBlendshapesLookup = new FuzzyFinder(linkBlendshapes, exact);
             var outputMap = new VFMultimapSet<string, string>();
 
             void Attempt(string from, string to, bool allowDuplicates) {
@@ -266,37 +255,36 @@ namespace VF.Feature {
             return outputMap;
         }
 
-        internal static bool HandlesBlendshape(
+        internal static HashSet<string> GetLinkedBlendshapes(
             VFGameObject avatarObject,
             IEnumerable<BlendShapeLink> models,
-            SkinnedMeshRenderer skin,
-            string blendshape
+            SkinnedMeshRenderer skin
         ) {
+            var names = new HashSet<string>();
             foreach (var model in models) {
+                if (!GetLinkSkins(model).Contains(skin)) continue;
                 var baseSkin = GetBaseSkin(avatarObject, model);
                 if (baseSkin == null) continue;
-
-                foreach (var linkedSkin in GetLinkSkins(model)) {
-                    if (linkedSkin != skin) continue;
-                    if (GetMappings(model, baseSkin, linkedSkin, model.exactMatch)
-                        .Any(mapping => mapping.Value == blendshape)) {
-                        return true;
-                    }
-                }
+                foreach (var mapping in GetMappings(model, baseSkin, skin, model.exactMatch)) names.Add(mapping.Value);
             }
-            return false;
+            return names;
         }
 
         [FeatureBuilderAction(FeatureOrder.BlendShapeLinkFixAnimations)]
         public void Apply() {
             var baseSkin = GetBaseSkin(avatarObject, model);
             if (baseSkin == null) {
-                Debug.LogWarning("Failed to find base skin on avatar");
+                workLog.AddNote(Tr("blendShapeLinkBuilder.blendshapeLinkCouldNot"));
                 return;
             }
             var linkSkins = GetLinkSkins(model);
+            var baseObject = baseSkin.owner();
+            bool IsBaseBlendShape(VFBinding binding) => binding.type == typeof(SkinnedMeshRenderer)
+                && binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)
+                && binding.Targets(baseObject);
 
             foreach (var linked in linkSkins) {
+                var linkedObject = linked.owner();
                 var baseToLinkedMapping = GetMappings(model, baseSkin, linked, model.exactMatch);
 #if VRCSDK_HAS_FACE_TRACKING
                 foreach (var mapping in baseToLinkedMapping)
@@ -315,17 +303,13 @@ namespace VF.Feature {
 
                 foreach (var c in controllers.GetAllUsedControllers()) {
                     foreach (var clip in c.GetClips()) {
-                        foreach (var binding in clip.GetFloatBindings()) {
-                            if (binding.type != typeof(SkinnedMeshRenderer)) continue;
-                            if (!binding.Targets(baseSkin.owner())) continue;
-                            if (!binding.propertyName.StartsWith("blendShape.")) continue;
+                        foreach (var binding in clip.GetFloatBindings(IsBaseBlendShape)) {
                             var baseName = binding.propertyName.Substring(11);
 
-                            foreach (var linkedName in baseToLinkedMapping.Get(baseName)) {
-                                var linkedI = linked.GetBlendShapeIndex(linkedName);
-                                if (linkedI < 0) continue;
+                            if (!baseToLinkedMapping.TryGetValue(baseName, out var linkedNames)) continue;
+                            foreach (var linkedName in linkedNames) {
                                 var newBinding = binding
-                                    .WithTarget(linked.owner())
+                                    .WithTarget(linkedObject)
                                     .WithPropertyName("blendShape." + linkedName);
 
                                 clip.SetCurve(newBinding, clip.GetFloatCurve(binding));

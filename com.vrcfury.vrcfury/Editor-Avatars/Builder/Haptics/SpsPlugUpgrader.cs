@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -36,7 +37,7 @@ namespace VF.Builder.Haptics {
         }
 
         public void RestoreBakedComponents() {
-            foreach (var obj in context.root.GetSelfAndAllChildren()) {
+            foreach (var obj in context.GetLegacyParents()) {
                 foreach (var name in new[] { "OGB_Baked_Pen", "BakedOGBPenetrator", "BakedHapticPlug", "BakedSpsPlug" }) {
                     var baked = obj.Find(name);
                     if (!baked) continue;
@@ -60,7 +61,7 @@ namespace VF.Builder.Haptics {
         }
 
         public void RestoreMarkers() {
-            foreach (var obj in context.root.GetSelfAndAllChildren()) {
+            foreach (var obj in context.GetLegacyParents()) {
                 var marker = obj.Find("OGB_Marker_Pen");
                 if (!marker) continue;
                 Add(obj);
@@ -70,12 +71,13 @@ namespace VF.Builder.Haptics {
 
         public void Discover() {
             foreach (var renderer in context.root.GetComponentsInSelfAndChildren<Renderer>()) {
+                var owner = renderer.owner();
+                if (context.AlreadyExistsAboveOrBelow(owner, existing.Concat(added))) continue;
                 if (!TpsUtils.HasDpsOrTpsMaterial(renderer)) continue;
-                if (context.AlreadyExistsAboveOrBelow(renderer.owner(), existing.Concat(added))) continue;
                 var size = PlugSizeDetector.GetAutoWorldSize(new[] { renderer },
                     renderer.GetRootBone().worldPosition, SpsPlugPreparation.GetLegacyRotation(renderer));
                 if (size == null) continue;
-                var plug = Add(renderer.owner());
+                var plug = Add(owner);
                 if (plug != null) {
                     plug.autoRenderer = false;
                     plug.configureTpsMesh.Add(renderer);
@@ -104,6 +106,9 @@ namespace VF.Builder.Haptics {
             || ((param.StartsWith("TPS/Pen/") || param.StartsWith("TPS/Plug/")) && param.Contains("/VF"));
 
         public string DescribeAdditions() => added.Count == 0 ? null
-            : "Plug component will be added to:\n" + added.Select(context.GetPath).Join('\n');
+            : Tr(
+                "spsPlugUpgrader.plugComponentWillBe",
+                added.Select(context.GetPath).Join('\n')
+            );
     }
 }

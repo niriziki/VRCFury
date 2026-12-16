@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -32,7 +33,7 @@ namespace VF {
                 var path = GetPath();
                 if (path == null) return;
                 reimported.Add(path);
-                Debug.Log("Reimporting VRCFury asset that unity thinks is corrupted: " + path);
+                Debug.Log(Tr("vrcFuryComponentExtensions.reimportingVrcfuryAssetThat", path));
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             };
         }
@@ -53,7 +54,7 @@ namespace VF {
         public static string GetBrokenMessage(this VRCFuryComponent c) {
             if (IUpgradeableUtility.IsTooNew(c)) {
                 DelayReimport(c);
-                return $"This component was created with a newer version of VRCFury";
+                return Tr("vrcFuryComponentExtensions.thisComponentWasCreated");
             }
             
             // Old VRCFury components have a null content field but store their features in config.
@@ -64,7 +65,8 @@ namespace VF {
             }
 #pragma warning restore 0612
 
-            var containsNull = new SerializedObject(c).IterateFast().Any(prop =>
+            using var serialized = new SerializedObject(c);
+            var containsNull = serialized.IterateFast().Any(prop =>
                 prop.propertyType == SerializedPropertyType.ManagedReference
                 && prop.managedReferenceValue == null
                 && (!hasLegacyConfig || prop.propertyPath != "content")
@@ -74,12 +76,12 @@ namespace VF {
                 DelayReimport(c);
                 if (Application.unityVersion.StartsWith("2019")) {
                     if (c.unityVersion != null && c.unityVersion.StartsWith("2022")) {
-                        return "This VRCFury asset was created using Unity 2022, which means it cannot be used on Unity 2019";
+                        return Tr("vrcFuryComponentExtensions.thisVrcfuryAssetWas2");
                     } else {
-                        return "This VRCFury asset was probably created using Unity 2022, which means it cannot be used on Unity 2019";
+                        return Tr("vrcFuryComponentExtensions.thisVrcfuryAssetWas");
                     }
                 }
-                return "Found a null SerializeReference";
+                return Tr("vrcFuryComponentExtensions.foundANullSerializereference");
             }
             return null;
         }

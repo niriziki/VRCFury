@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,6 +18,7 @@ namespace VF.Inspector {
     [VFService]
     internal class VRCFuryHapticPlugBaker {
         [VFAutowired] private readonly SpsChannelsService channels;
+        [VFAutowired] private readonly SpsConfigurer spsConfigurer;
         [VFAutowired] private readonly SpsPlugReceiverService spsPlugReceiverService;
         [VFAutowired] private readonly PlugSizeService plugSizes;
         [VFAutowired] private readonly PlugFrameService plugFrames;
@@ -25,7 +27,8 @@ namespace VF.Inspector {
             VRCFuryHapticPlug plug,
             Dictionary<VFGameObject, VRCFuryHapticPlug> usedRenderers = null,
             bool deferMaterialConfig = false,
-            bool legacySocketCompatibility = true
+            bool legacySocketCompatibility = true,
+            ICollection<Action> finishRendererSwaps = null
         ) {
             if (!BuildTargetUtils.IsDesktop()) return null;
             var transform = plug.owner();
@@ -42,11 +45,12 @@ namespace VF.Inspector {
                     var rendererObject = r.owner();
                     if (usedRenderers.TryGetValue(rendererObject, out var otherPlug)) {
                         throw new Exception(
-                            "Multiple SPS Plugs target the same renderer. This is probably a mistake. " +
-                            "Maybe there was an extra created by accident?\n\n" +
-                            $"Renderer: {r.owner().GetDebugPath()}\n\n" +
-                            $"Plug 1: {otherPlug.owner().GetDebugPath()}\n\n" +
-                            $"Plug 2: {plug.owner().GetDebugPath()}");
+                            Tr(
+                                "vrcFuryHapticPlugBaker.multipleSpsPlugsTarget",
+                                r.owner().GetDebugPath(),
+                                otherPlug.owner().GetDebugPath(),
+                                plug.owner().GetDebugPath()
+                            ));
                     }
                     usedRenderers[rendererObject] = plug;
                 }
@@ -128,7 +132,7 @@ namespace VF.Inspector {
             if (plug.enableSps) {
                 if (renderers.Count == 0) {
                     throw new Exception(
-                        "VRCFury SPS Plug has 'Enable Deformation' checked, but no renderer was found.");
+                        Tr("vrcFuryHapticPlugBaker.vrcfurySpsPlugHas"));
                 }
 
                 rendererResults = renderers.Select(renderer => {
@@ -142,7 +146,14 @@ namespace VF.Inspector {
 
                         var activeFromMask = PlugMaskGenerator.GetMask(renderer, plug);
                         if (plug.spsAutorig) {
-                            renderer = SpsAutoRigger.AutoRig(renderer, localSpace, worldLength, worldRadius, activeFromMask);
+                            renderer = SpsAutoRigger.AutoRig(
+                                renderer,
+                                localSpace,
+                                worldLength,
+                                worldRadius,
+                                activeFromMask,
+                                finishRendererSwaps
+                            );
                         }
                         SpsConfigurer.ExtendBoundsForSps(renderer, localSpace, worldLength);
 
@@ -156,9 +167,9 @@ namespace VF.Inspector {
                         );
 
                         var spsCopies = new Dictionary<Material, Material>();
+                        bool ShouldPatchMaterial(int slotNum) => size.matSlots.Get(renderer.owner()).Contains(slotNum);
                         Material ConfigureMaterial(int slotNum, Material mat) {
-                            var shouldPatch = size.matSlots.Get(renderer.owner()).Contains(slotNum);
-                            if (!shouldPatch) return mat;
+                            if (!ShouldPatchMaterial(slotNum)) return mat;
 
                             try {
                                 if (mat == null) return null;
@@ -166,8 +177,8 @@ namespace VF.Inspector {
                                 if (spsCopies.TryGetValue(mat, out var configured)) return configured;
                                 // Bake data belongs to this renderer, even if another
                                 // feature already made the source material mutable.
-                                var copy = mat.Clone("Needed to swap shader to SPS", forceClone: true);
-                                SpsConfigurer.ConfigureSpsMaterial(
+                                var copy = mat.Clone(Tr("vrcFuryHapticPlugBaker.switchedTheShaderTo"), forceClone: true);
+                                spsConfigurer.ConfigureSpsMaterial(
                                     renderer,
                                     copy,
                                     worldLength,
@@ -181,18 +192,22 @@ namespace VF.Inspector {
                                 spsCopies[mat] = copy;
                                 return copy;
                             } catch (Exception e) {
-                                throw new ExceptionWithCause($"Failed to configure material: {mat.name}", e);
+                                throw new ExceptionWithCause(Tr("vrcFuryHapticPlugBaker.failedToConfigureMaterial", mat.name), e);
                             }
                         }
 
                         return new RendererResult {
                             renderer = renderer,
                             configureMaterial = ConfigureMaterial,
+                            shouldPatchMaterial = ShouldPatchMaterial,
                             spsBlendshapes = spsBlendshapes,
                             activeFromMask = activeFromMask
                         };
                     } catch (Exception e) {
-                        throw new ExceptionWithCause($"Failed to configure renderer: {owner.GetDebugPath()}", e);
+                        throw new ExceptionWithCause(Tr(
+                            "vrcFuryHapticPlugBaker.failedToConfigureRenderer",
+                            owner.GetDebugPath()
+                        ), e);
                     }
                 }).ToArray();
             } else {

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -23,11 +24,9 @@ namespace VF.Service {
                 if (original == null) return original;
                 if (original.width == 0 || original.height == 0) {
                     DialogUtils.DisplayDialog(
-                        "VRCFury",
-                        $"The icon in your menu at path \"{path}\" is corrupted." +
-                        $" This is usually caused by a compression bug in Modular Avatar," +
-                        $" where it does not compress non-standard image sizes properly. The icon has been discarded.",
-                        "Ok"
+                        Tr("common.vrcfury"),
+                        Tr("fixMenuIconTexturesService.theIconInYour", path),
+                        Tr("common.ok")
                     );
                     return null;
                 }
@@ -41,25 +40,45 @@ namespace VF.Service {
                         var settings = importer.GetDefaultPlatformTextureSettings();
                         if (settings.textureCompression == TextureImporterCompression.Uncompressed
                             || ((original.width > 256 || original.height > 256) && settings.maxTextureSize > 256)) {
-                            newTexture = original.Clone("Detached menu icon to satisfy VRCSDK default importer validation");
+                            newTexture = original.Clone(Tr("fixMenuIconTexturesService.detachedMenuIconTo"));
                         }
                     }
                 }
                 return cache[original] = newTexture;
             }
             
+            var menu = this.menu;
             menu.GetRaw().ForEachMenu(ForEachItem: (control, path) => {
-                var strPath = path.Join('/');
-                control.icon = Optimize(control.icon, strPath);
+                var itemPath = MenuManager.FormatPath(path);
+                control.icon = OptimizeAndLog(control.icon, itemPath, Tr("fixMenuIconTexturesService.iconOn", itemPath));
                 if (control.labels != null) {
-                    control.labels = control.labels.Select(label => {
-                        label.icon = Optimize(label.icon, strPath);
+                    control.labels = control.labels.Select((label, index) => {
+                        label.icon = OptimizeAndLog(label.icon, itemPath, Tr("fixMenuIconTexturesService.labelIconOn", index + 1, itemPath));
                         return label;
                     }).ToArray();
                 }
-
                 return VRCExpressionsMenuExtensions.ForEachMenuItemResult.Continue;
             });
+
+            Texture2D OptimizeAndLog(Texture2D original, string path, string label) {
+                var updated = Optimize(original, path);
+                if (updated != original) {
+                    var asset = original.GetPathAndName();
+                    var message = updated == null
+                        ? Tr("fixMenuIconTexturesService.discardedTheCorrupted", label, asset)
+                        : Tr(
+                            "fixMenuIconTexturesService.optimizedTheFromX",
+                            label,
+                            asset,
+                            original.width,
+                            original.height,
+                            updated.width,
+                            updated.height
+                        );
+                    menu.LogChange(message);
+                }
+                return updated;
+            }
         }
     }
 }

@@ -28,12 +28,13 @@ namespace VF.Model.Feature {
         public List<VRCAvatarDescriptor.FaceTrackingParameterBehavior> faceTrackingParameterBehaviors = new List<VRCAvatarDescriptor.FaceTrackingParameterBehavior>();
         public VRCAvatarDescriptor.VisemeDampenMode visemeDampenMode;
         [Range(0, 1)] public float visemeDampenAmount = 1;
+        public bool disableAvatarDescriptorEyeBoneRotation;
 #endif
 
         public string injectSpsDepthParam;
         public string injectSpsVelocityParam;
 
-        [Obsolete] public bool allNonsyncedAreGlobal;
+        public bool allNonsyncedAreGlobal;
         [Obsolete] public GuidController controller;
         [Obsolete] public GuidMenu menu;
         [Obsolete] public GuidParams parameters;

@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Generic;
 using System;
 using System.Linq;
@@ -16,47 +17,48 @@ namespace VF.Builder.Haptics {
         [VFAutowired] private readonly GlobalsService globals;
         [VFAutowired] private readonly TpsDepthAnimationImporter tpsAnimations;
 
-        [MenuItem(MenuItems.upgradeLegacyHaptics, priority = MenuItems.upgradeLegacyHapticsPriority)]
-        private static void MenuRun() {
-            VRCFuryBuildContext.Run(Run);
+        [VFInit]
+        private static void InitHierarchyMenu() {
+            MenuUtils.AddAvatarHierarchyCommand(
+                "spsUpgrader.upgradeDpsToSps",
+                obj => VRCFuryBuildContext.Run(() => Run(obj))
+            );
         }
 
-        [MenuItem(MenuItems.upgradeLegacyHaptics, true)]
-        private static bool MenuCheck() {
-            if (Selection.activeGameObject == null) return false;
-            return true;
+        internal static void MenuRun() {
+            VRCFuryBuildContext.Run(() => Run(MenuUtils.GetSelectedAvatar()));
         }
 
-        private const string dialogTitle = "SPS Upgrade";
-        
-        public static void Run() {
-            var avatarObject = MenuUtils.GetSelectedAvatar();
+        internal static bool MenuCheck() => Selection.activeGameObject != null;
+
+        private static void Run(VFGameObject avatarObject) {
             if (avatarObject == null) return;
+            var dialogTitle = Tr("spsUpgrader.dialogTitle");
 
             var upgrader = VRCFuryInjectorBuilder.CreateForManualEditing(avatarObject).GetService<SpsUpgrader>();
             var messages = upgrader.Apply(avatarObject, true);
             if (string.IsNullOrWhiteSpace(messages)) {
                 DialogUtils.DisplayDialog(
                     dialogTitle,
-                    "VRCFury failed to find any parts to upgrade! Ask on the discord?",
-                    "Ok"
+                    Tr("spsUpgrader.vrcfuryFailedToFind"),
+                    Tr("common.ok")
                 );
                 return;
             }
         
             var doIt = DialogUtils.DisplayDialog(
                 dialogTitle,
-                messages + "\n\nContinue?",
-                "Yes, Do it!",
-                "Cancel"
+                Tr("spsUpgrader.continue", messages),
+                Tr("spsUpgrader.yesDoIt"),
+                Tr("common.cancel")
             );
             if (!doIt) return;
 
             upgrader.Apply(avatarObject, false);
             DialogUtils.DisplayDialog(
                 dialogTitle,
-                "Upgrade complete!",
-                "Ok"
+                Tr("spsUpgrader.upgradeComplete"),
+                Tr("common.ok")
             );
 
             var sv = EditorWindowFinder.GetWindows<SceneView>().FirstOrDefault();
@@ -143,10 +145,13 @@ namespace VF.Builder.Haptics {
                 foreach (var socket in avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>()) socket.Dirty();
             }
 
-            if (deletions.Count > 0) parts.Add("These objects will be deleted:\n" + deletions.Join('\n'));
-            if (recovered.descriptions.Count > 0) parts.Add("TPS depth animations will be imported on:\n" + recovered.descriptions.Join('\n'));
+            if (deletions.Count > 0) parts.Add(Tr("spsUpgrader.theseObjectsWillBe", deletions.Join('\n')));
+            if (recovered.descriptions.Count > 0) parts.Add(Tr(
+                "spsUpgrader.tpsDepthAnimationsWill",
+                recovered.descriptions.Join('\n')
+            ));
             if (existingPaths.Length > 0)
-                parts.Add("SPS already exists on:\n" + existingPaths.Join('\n'));
+                parts.Add(Tr("spsUpgrader.spsAlreadyExistsOn", existingPaths.Join('\n')));
             return parts.Join("\n\n");
         }
     }

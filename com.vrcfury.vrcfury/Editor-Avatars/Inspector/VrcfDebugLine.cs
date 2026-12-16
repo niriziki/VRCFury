@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -5,6 +6,7 @@ using System.Linq;
 using JetBrains.Annotations;
 using UnityEditor;
 using UnityEngine;
+using VF.Hooks;
 using VF.Menu;
 using VF.Model;
 using VF.Model.Feature;
@@ -18,9 +20,7 @@ namespace VF.Inspector {
         }
         private static readonly bool ndmfPresent = NdmfReflection.AvatarProcessor != null;
 
-        public static string GetDebugChars([CanBeNull] VFGameObject avatarObject = null, bool? isStillBroken = null) {
-            var output = "";
-
+        private static IEnumerable<(char code, string label, bool active)> GetFlags(VFGameObject avatarObject, bool? isStillBroken) {
             bool wdBroken;
             if (isStillBroken.HasValue) {
                 wdBroken = isStillBroken.Value;
@@ -38,62 +38,49 @@ namespace VF.Inspector {
                     .Any(fwd => fwd.mode == FixWriteDefaults.FixWriteDefaultsMode.Disabled);
             }
 
-            if (wdBroken) {
-                output += "W";
-            }
+            yield return ('W', Tr("vrcfDebugLine.writeDefaultsStillInconsistent"), wdBroken);
+            yield return ('D', Tr("vrcfDebugLine.d4rkavataroptimizerEnabled"), avatarObject != null && MaterialLocker.UsesD4rk(avatarObject, false));
+            yield return ('E', Tr("vrcfDebugLine.dexprotectInstalled"), DexProtectUtils.IsDexProtectPresent());
+            yield return ('H', Tr("vrcfDebugLine.oscHapticsDisabled"), !HapticsToggleMenuItem.Get());
+            yield return ('N', Tr("vrcfDebugLine.ndmfInstalled"), ndmfPresent);
+            yield return ('P', Tr("vrcfDebugLine.vrcfuryDisabledInPlay"), !PlayModeMenuItem.Get());
+            yield return ('U', Tr("vrcfDebugLine.vrcfuryDisabledOnUpload"), !UseInUploadMenuItem.Get());
+            yield return ('C', Tr("vrcfDebugLine.constrainedProportionsDisabled"), !ConstrainedProportionsMenuItem.Get());
+            yield return ('A', Tr("vrcfDebugLine.automaticConstraintUpgradeDisabled"), !AutoUpgradeConstraintsMenuItem.Get());
 
-            if (avatarObject != null && MaterialLocker.UsesD4rk(avatarObject, false)) {
-                output += "D";
-            }
-
-            if (DexProtectUtils.IsDexProtectPresent()) {
-                output += "E";
-            }
-            
-            if (!HapticsToggleMenuItem.Get()) {
-                output += "H";
-            }
-
-            if (ndmfPresent) {
-                output += "N";
-            }
-
-            if (!PlayModeMenuItem.Get()) {
-                output += "P";
-            }
-            
-            if (!UseInUploadMenuItem.Get()) {
-                output += "U";
-            }
-
-            if (!ConstrainedProportionsMenuItem.Get()) {
-                output += "C";
-            }
-
-            if (!AutoUpgradeConstraintsMenuItem.Get()) {
-                output += "A";
-            }
-
-            if (!string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath("0ad731f6b84696142a169af045691c7b"))
+            var bloodbornePresent = !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath("0ad731f6b84696142a169af045691c7b"))
                 || !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath("ba7e30ad00ad0c247a3f4e816f1f7d53"))
                 || !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath("cc05f54cef1ff194fb23f8c1d552c492"))
                 || !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath("0679cc74827adad45ace27875d62ef6e"))
-                || Directory.Exists("Packages/" + VRCFuryEditorUtils.Rev("enrobdoolb.nisaeca.moc"))
-            ) {
-                output += "B";
-            }
-            
-            if (!File.Exists("Packages/vpm-manifest.json")) {
-                output += "V";
-            }
-
-            return output;
+                || Directory.Exists("Packages/" + VRCFuryEditorUtils.Rev("enrobdoolb.nisaeca.moc"));
+            yield return ('B', Tr("vrcfDebugLine.bloodborneInstalled"), bloodbornePresent);
+            yield return ('V', Tr("vrcfDebugLine.vpmManifestMissing"), !File.Exists("Packages/vpm-manifest.json"));
         }
 
-        public static IList<string> GetParts([CanBeNull] VFGameObject avatarObject = null, bool? isStillBroken = null) {
+        public static (string report, IList<string> debugParts) GetBuildInfo(VFGameObject avatarObject, bool isStillBroken) {
+            var flags = GetFlags(avatarObject, isStillBroken).ToArray();
+            var buildMode = Tr("vrcfDebugLine.editorBuild");
+            if (Application.isPlaying) buildMode = Tr("vrcfDebugLine.playMode");
+            else if (IsActuallyUploadingHook.IsPublishing()) buildMode = Tr("vrcfDebugLine.upload");
+            else if (IsActuallyUploadingHook.Get()) buildMode = Tr("vrcfDebugLine.vrchatSdkBuild");
+
+            var report = Tr(
+                "vrcfDebugLine.vrcfuryUnityVrchatSdk",
+                VRCFPackageUtils.Version,
+                Application.unityVersion,
+                VRCFPackageUtils.GetVersionFromId("com.vrchat.base"),
+                VRCFPackageUtils.GetVersionFromId("com.vrchat.avatars"),
+                EditorUserBuildSettings.activeBuildTarget,
+                buildMode,
+                flags.Select(flag => $"{flag.label}: {(flag.active ? Tr("common.yes") : Tr("common.no"))}").Join('\n')
+            );
+            return (report, GetParts(flags));
+        }
+
+        private static IList<string> GetParts(IEnumerable<(char code, string label, bool active)> flags) {
             var parts = new List<string>();
 
-            parts.Add(GetDebugChars(avatarObject, isStillBroken));
+            parts.Add(new string(flags.Where(flag => flag.active).Select(flag => flag.code).ToArray()));
 
             parts.Add(Application.unityVersion);
 
@@ -101,7 +88,7 @@ namespace VF.Inspector {
             var vrcsdkBase = VRCFPackageUtils.GetVersionFromId("com.vrchat.base");
             
             parts.Add(vrcsdkAvatar);
-            if (vrcsdkBase != vrcsdkAvatar) parts.Add("x" + vrcsdkBase);
+            if (vrcsdkBase != vrcsdkAvatar) parts.Add($"x{vrcsdkBase}");
 
             parts.Add(VRCFPackageUtils.Version);
 
@@ -109,7 +96,7 @@ namespace VF.Inspector {
         }
 
         public static string GetOutputString([CanBeNull] VFGameObject avatarObject = null) {
-            return GetParts(avatarObject).Join(" ");
+            return GetParts(GetFlags(avatarObject, null)).Join(" ");
         }
     }
 }

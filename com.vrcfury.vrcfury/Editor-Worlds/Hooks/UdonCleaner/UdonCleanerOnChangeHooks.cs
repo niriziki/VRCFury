@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -93,7 +94,7 @@ namespace VF.Hooks.UdonCleaner {
             Reflection._serializedProgramAssetField?.SetValue(null, Reflection._serializedProgramAssetFieldReplacement);
         }
 
-        private static string doNotTouch = "VRCFury says don't mess with this field";
+        private static string doNotTouch = Tr("udonCleanerOnChangeHooks.vrcfurySaysDonT");
 
         private static bool DontRunPrefix() {
             return false;
@@ -103,7 +104,17 @@ namespace VF.Hooks.UdonCleaner {
             var holder = ScriptableObject.CreateInstance<DummySerializedProgramAssetHolder>();
             holder.hideFlags = HideFlags.HideAndDontSave;
             var so = new SerializedObject(holder);
-            return so.FindProperty(nameof(DummySerializedProgramAssetHolder.serializedProgramAsset));
+            var prop = so.FindProperty(nameof(DummySerializedProgramAssetHolder.serializedProgramAsset));
+            void Cleanup() {
+                AssemblyReloadEvents.beforeAssemblyReload -= Cleanup;
+                EditorApplication.quitting -= Cleanup;
+                prop.Dispose();
+                so.Dispose();
+                UnityEngine.Object.DestroyImmediate(holder);
+            }
+            AssemblyReloadEvents.beforeAssemblyReload += Cleanup;
+            EditorApplication.quitting += Cleanup;
+            return prop;
         });
 
         /**

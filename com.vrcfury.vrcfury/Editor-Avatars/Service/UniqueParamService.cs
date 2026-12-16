@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -36,7 +37,7 @@ namespace VF.Service {
             string Format(string candidate) => $"VF_{hash}_{candidate}";
             var unique = name.MakeUnique(candidate => IsUsed(Format(candidate)));
             if (requireExactName && unique != name) {
-                throw new VRCFBuilderException($"The avatar-wide VRCFury parameter '{Format(name)}' is already in use.");
+                throw new VRCFBuilderException(Tr("uniqueParamService.theAvatarWideVrcfury", Format(name)));
             }
             var result = Format(unique);
             reserved.Add(result, unique);
@@ -61,7 +62,7 @@ namespace VF.Service {
         private bool IsUsed(string name) {
             if (reserved.ContainsKey(name)) return true;
             if (expressionParams.Contains(name)) return true;
-            foreach (var controller in controllers.GetAllUsedControllers()) {
+            foreach (var controller in controllers.GetControllersForParameterInspection()) {
                 if (controller.TryGetParam(name, out _)) return true;
             }
             return false;

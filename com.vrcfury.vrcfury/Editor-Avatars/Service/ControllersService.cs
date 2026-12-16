@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,6 +28,7 @@ namespace VF.Service {
 
         private readonly Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController> _controllers
             = new Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController>();
+        private readonly Dictionary<VRCAvatarDescriptor.AnimLayerType, VFAvatarController> inspectionControllers = new();
         private bool applyBaseMask = true;
         private readonly Dictionary<VFAvatarController, (HashSet<VFLayer> layers, HashSet<string> parameters)> originals
             = new Dictionary<VFAvatarController, (HashSet<VFLayer>, HashSet<string>)>();
@@ -35,7 +37,7 @@ namespace VF.Service {
             return _controllers.GetOrCreate(type, () => MakeController(type));
         }
 
-        private VFAvatarController MakeController(VRCAvatarDescriptor.AnimLayerType type) {
+        private VFAvatarController MakeController(VRCAvatarDescriptor.AnimLayerType type, bool skipAnimationClips = false) {
             var (isDefault, existingController) = avatarOutput.GetAvatarController(type);
 
             VFController ctrl = null;
@@ -44,6 +46,7 @@ namespace VF.Service {
                     OwnerObject = globals.avatarObject,
                     AnimatorObject = globals.avatarObject,
                     RootBindingsApplyToAvatar = true,
+                    SkipAnimationClips = skipAnimationClips,
                     ObjectPaths = objectPaths,
                     ReverseObjectPaths = true
                 };
@@ -54,15 +57,17 @@ namespace VF.Service {
             if (ctrl == null) {
                 ctrl = VFController.Create();
             }
+            // Loading already made a private copy of the descriptor's controller.
             var output = new VFAvatarController(
                 ctrl,
                 type,
                 () => globals.currentFeatureNum,
                 name => uniqueParams.Value.GetInternalName(name),
                 layerSourceService,
-                expressionParams
+                expressionParams,
+                takeOwnership: true
             );
-            if (existingController != null) {
+            if (existingController != null && !skipAnimationClips) {
                 foreach (var layer in output.GetLayers()) {
                     layerSourceService.SetSource(layer,
                         isDefault ? LayerSourceService.VrcDefaultSource : LayerSourceService.AvatarDescriptorSource);
@@ -77,6 +82,7 @@ namespace VF.Service {
         public void ClearCache(bool applyBaseMask = true) {
             this.applyBaseMask = applyBaseMask;
             _controllers.Clear();
+            inspectionControllers.Clear();
             originals.Clear();
         }
 
@@ -93,13 +99,28 @@ namespace VF.Service {
         public IList<VFAvatarController> GetAllMutatedControllers() {
             return _controllers.Values.ToArray();
         }
-        public IList<VFAvatarController> GetAllUsedControllers() {
-            return avatarOutput.GetAllAvatarControllers()
-                .Where(c => c.controller != null)
-                .Select(c => GetController(c.type))
-                .Concat(_controllers.Values)
-                .Distinct()
-                .ToArray();
+        public IList<VFAvatarController> GetAllUsedControllers() => GetAllUsedControllers(GetController);
+
+        public IList<VFAvatarController> GetControllersForParameterInspection() {
+            if (applyBaseMask) return GetAllUsedControllers();
+            return GetAllUsedControllers(type => {
+                // Reuse pending edits on loaded controllers. The compressor loads Action
+                // through GetAction when it has changes to make.
+                if (_controllers.TryGetValue(type, out var loaded)) return loaded;
+                return inspectionControllers.GetOrCreate(type, () => MakeController(type, skipAnimationClips: true));
+            });
+        }
+
+        private IList<VFAvatarController> GetAllUsedControllers(Func<VRCAvatarDescriptor.AnimLayerType, VFAvatarController> load) {
+            var result = new List<VFAvatarController>();
+            foreach (var type in avatarOutput.GetAllAvatarControllers().Where(c => c.controller != null).Select(c => c.type)) {
+                var controller = load(type);
+                if (!result.Contains(controller)) result.Add(controller);
+            }
+            foreach (var controller in _controllers.Values) {
+                if (!result.Contains(controller)) result.Add(controller);
+            }
+            return result;
         }
 
         public void CommitRemovals() {

@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Generic;
 using UnityEditor;
 using VF.Builder;
@@ -8,57 +9,50 @@ using VF.Utils;
 
 namespace VF.Menu {
     internal static class UnusedBoneCleaner {
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.unusedBones, priority = MenuItems.unusedBonesPriority)]
-        private static void Run() {
-            VRCFuryBuildContext.Run(() => {
-                Run(MenuUtils.GetSelectedAvatar());
-            });
+        [VFInit]
+        private static void InitHierarchyMenu() {
+            MenuUtils.AddAvatarHierarchyCommand(
+                "unusedBoneCleaner.nukeUnusedBones",
+                obj => VRCFuryBuildContext.Run(() => Run(obj))
+            );
         }
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.unusedBones, true)]
-        private static bool Check() {
-            return MenuUtils.GetSelectedAvatar() != null;
-        }
-        
+
         private static void Run(VFGameObject avatarObj) {
             if (!DialogUtils.DisplayDialog(
-                    "Unused Bone Cleanup",
-                    "MAKE SURE YOU BACKED UP YOUR SELECTED OBJECT FIRST" +
-                    "\n\nContinue?",
-                    "Yes",
-                    "Cancel"
+                    Tr("unusedBoneCleaner.unusedBoneCleanup"),
+                    Tr("unusedBoneCleaner.makeSureYouBacked"),
+                    Tr("common.yes"),
+                    Tr("common.cancel")
                 )) return;
 
             var effects = Clean(avatarObj, false);
             if (effects.Count == 0) {
                 DialogUtils.DisplayDialog(
-                    "Unused Bone Cleanup",
-                    "No unused bones found on avatar",
-                    "Ok"
+                    Tr("unusedBoneCleaner.unusedBoneCleanup"),
+                    Tr("unusedBoneCleaner.noUnusedBonesFound"),
+                    Tr("common.ok")
                 );
                 return;
             }
             var doIt = DialogUtils.DisplayDialog(
-                "Unused Bone Cleanup",
-                "The following bones will be deleted from your avatar:\n" + effects.Join('\n') +
-                "\n\nContinue?",
-                "Yes, Delete them",
-                "Cancel"
+                Tr("unusedBoneCleaner.unusedBoneCleanup"),
+                Tr("unusedBoneCleaner.theFollowingBonesWill", effects.Join('\n')),
+                Tr("unusedBoneCleaner.yesDeleteThem"),
+                Tr("common.cancel")
             );
             if (!doIt) return;
             Clean(avatarObj, true);
         }
         
         private static List<string> Clean(VFGameObject avatarObj, bool perform = false) {
-            var used = ArmatureLinkService.GetUsageReasons(avatarObj.GetAvatarRoot());
+            var used = ArmatureLinkService.GetUsedObjects(avatarObj.GetAvatarRoot());
             return VRCFuryInjectorBuilder.CreateForManualEditing(avatarObj).GetService<AvatarCleaner>().Cleanup(
                 avatarObj,
                 perform: perform,
                 ShouldRemoveObj: obj => {
                     if (PrefabUtility.IsPartOfPrefabInstance(obj) && !PrefabUtility.IsOutermostPrefabInstanceRoot(obj))
                         return false;
-                    if (used.ContainsKey(obj))
+                    if (used.Contains(obj))
                         return false;
                     return true;
                 }

@@ -1,4 +1,4 @@
-#if UNITY_6000_0_OR_NEWER && VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+#if VRCSDK_NEEDS_EXPRESSION_PARAMETER_INSPECTOR_FIX
 using System;
 using System.Linq;
 using System.Reflection;
@@ -13,7 +13,6 @@ namespace VF.Hooks.VrcsdkFixes {
      * https://feedback.vrchat.com/unity-6-sdk/p/u6sdk-3110-truncated-unsigned-parameters-arent-saved
      */
     internal static class FixExpressionParameterInspectorHook {
-        [ReflectionHelperOptional]
         private abstract class Reflection : ReflectionHelper {
             public static readonly HarmonyUtils.PatchObj Patch = HarmonyUtils.Patch(
                 FindTypeChangeHandler(),

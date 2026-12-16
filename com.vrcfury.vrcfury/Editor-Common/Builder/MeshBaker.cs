@@ -2,13 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
+using UnityEngine.Pool;
 using VF.Utils;
 
 namespace VF.Builder {
     internal static class MeshBaker {
+        private const int VerticesPerWorker = 16384;
+        private const int MaxWorkers = 8;
+
         private class Cache {
             public Mesh mesh;
             public int meshVersion;
@@ -39,7 +43,7 @@ namespace VF.Builder {
 
         private static BakedMesh GetLocalMesh(Renderer renderer) {
             var cache = caches.GetOrCreateValue(renderer);
-            var mesh = renderer.GetMesh();
+            var mesh = renderer.GetMeshForReading();
             var meshVersion = mesh != null ? EditorUtility.GetDirtyCount(mesh) : 0;
             var rendererVersion = EditorUtility.GetDirtyCount(renderer);
             var skin = renderer as SkinnedMeshRenderer;
@@ -79,29 +83,43 @@ namespace VF.Builder {
             var conversion = origin.worldToLocalMatrix * renderer.localToWorldMatrix;
             if (applyScale) conversion = Matrix4x4.Scale(origin.lossyScale) * conversion;
             // Preserve magnitude: Poiyomi uses the world-space normal length as an effect scale.
-            return new BakedMesh {
-                vertices = baked.vertices.Select(v => conversion.MultiplyPoint3x4(v)).ToArray(),
-                normals = baked.normals.Select(v => conversion.MultiplyVector(v)).ToArray(),
-                tangents = baked.tangents.Select(v => conversion.MultiplyVector(v)).ToArray()
+            var converted = new BakedMesh {
+                vertices = new Vector3[baked.vertices.Length],
+                normals = new Vector3[baked.normals.Length],
+                tangents = new Vector3[baked.tangents.Length]
             };
+            // Converting large meshes uses only the baked arrays and a matrix, so workers
+            // can handle separate ranges without calling into the renderer or the scene.
+            var vertexCount = converted.vertices.Length;
+            var workers = Math.Max(1, Math.Min(Math.Min(Environment.ProcessorCount, MaxWorkers), vertexCount / VerticesPerWorker));
+            void ConvertRange(int worker) {
+                var start = vertexCount * worker / workers;
+                var end = vertexCount * (worker + 1) / workers;
+                for (var i = start; i < end; i++) {
+                    converted.vertices[i] = conversion.MultiplyPoint3x4(baked.vertices[i]);
+                }
+                var lastNormal = Math.Min(end, converted.normals.Length);
+                for (var i = start; i < lastNormal; i++) {
+                    converted.normals[i] = conversion.MultiplyVector(baked.normals[i]);
+                }
+                var lastTangent = Math.Min(end, converted.tangents.Length);
+                for (var i = start; i < lastTangent; i++) {
+                    converted.tangents[i] = conversion.MultiplyVector(baked.tangents[i]);
+                }
+            }
+            if (workers == 1) ConvertRange(0);
+            else Parallel.For(0, workers, ConvertRange);
+            return converted;
         }
 
         private static BakedMesh BakeLocalMesh(Renderer renderer) {
-            var mesh = renderer.GetMesh();
-            var inverseScale = Vector3.one;
+            var mesh = renderer.GetMeshForReading();
             Mesh temporaryMesh = null;
             try {
                 if (renderer is SkinnedMeshRenderer skin) {
                     temporaryMesh = new Mesh();
-                    skin.BakeMesh(temporaryMesh);
-
-                    // Unweighted meshes are treated like static meshes, with no baked-in scale.
-                    var actuallySkinned = mesh != null && mesh.HasVertexAttribute(VertexAttribute.BlendWeight);
-                    if (actuallySkinned) {
-                        var scale = skin.owner().worldScale;
-                        inverseScale = new Vector3(1 / scale.x, 1 / scale.y, 1 / scale.z);
-                    }
-
+                    // Let Unity compensate for renderer scale when it actually applies skinning.
+                    skin.BakeMesh(temporaryMesh, useScale: true);
                     mesh = temporaryMesh;
                 }
 
@@ -109,13 +127,12 @@ namespace VF.Builder {
 
                 Vector3[] vertices = mesh.vertices;
                 Vector3[] normals = mesh.normals;
-                Vector3[] tangents = mesh.tangents.Select(t => new Vector3(t.x, t.y, t.z)).ToArray();
-                // BakeMesh scales skinned vertices, normals, and tangents. Return them in renderer-local
-                // space so the conversion above applies scale exactly once for every renderer type.
-                if (!inverseScale.Equals(Vector3.one)) {
-                    ApplyScale(vertices, inverseScale);
-                    ApplyScale(normals, inverseScale);
-                    ApplyScale(tangents, inverseScale);
+                using var tangentBuffer = ListPool<Vector4>.Get(out var meshTangents);
+                mesh.GetTangents(meshTangents);
+                var tangents = new Vector3[meshTangents.Count];
+                for (var i = 0; i < tangents.Length; i++) {
+                    var tangent = meshTangents[i];
+                    tangents[i] = new Vector3(tangent.x, tangent.y, tangent.z);
                 }
                 return new BakedMesh() {
                     vertices = vertices,
@@ -124,12 +141,6 @@ namespace VF.Builder {
                 };
             } finally {
                 if (temporaryMesh != null) UnityEngine.Object.DestroyImmediate(temporaryMesh);
-            }
-        }
-
-        private static void ApplyScale(Vector3[] verts, Vector3 scale) {
-            for (var i = 0; i < verts.Length; i++) {
-                verts[i].Scale(scale);
             }
         }
 

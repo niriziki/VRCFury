@@ -1,6 +1,5 @@
-using System.Collections.Immutable;
+using static VF.Localization.VFLocale;
 using System.Linq;
-using UnityEngine;
 using VF.Builder;
 using VF.Feature.Base;
 using VF.Injector;
@@ -17,20 +16,19 @@ namespace VF.Service {
     [VFService]
     internal class DisableSyncForAapsService {
         [VFAutowired] private readonly ControllersService controllers;
+        [VFAutowired] private readonly WorkLogService workLog;
         private VFAvatarController fx => controllers.GetFx();
         [VFAutowired] private readonly ExpressionParamsService expressionParams;
 
         [FeatureBuilderAction(FeatureOrder.DisableSyncForAaps)]
         public void Apply() {
             var vrcfDrivenAaps = new AnimatorIterator.Clips().From(fx)
-                .SelectMany(clip => clip.GetFloatBindings())
-                .Where(binding => binding.GetPropType() == EditorCurveBindingType.Aap)
-                .Select(binding => binding.propertyName)
-                .ToImmutableHashSet();
+                .SelectMany(clip => clip.GetAnimatedParameters())
+                .ToHashSet();
 
             foreach (var param in expressionParams) {
                 if (vrcfDrivenAaps.Contains(param.name)) {
-                    Debug.LogWarning($"VRCFury is disabling network sync for {param.name} because it is driven by an AAP");
+                    workLog.AddNote(Tr("disableSyncForAapsService.disabledNetworkSyncFor", param.name));
                     param.Unsynced();
                 }
             }

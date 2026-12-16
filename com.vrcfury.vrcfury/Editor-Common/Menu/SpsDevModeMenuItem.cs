@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
 using VF.Utils;
 
 namespace VF.Menu {
@@ -9,26 +10,17 @@ namespace VF.Menu {
             return SessionState.GetBool(Key, false);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.spsDevMode, priority = MenuItems.spsDevModePriority)]
-        private static void Click() {
+        internal static void Click() {
             if (!Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "This will cause SPS patched shaders to keep inline includes, allowing SPS shader includes to be changed live while in play mode until unity is restarted. This is less performant.\n\n" +
-                    "Are you sure you want to enable dev mode?",
-                    "Enable Internal Dev Mode",
-                    "Cancel"
+                    Tr("spsDevModeMenuItem.warning"),
+                    Tr("spsDevModeMenuItem.thisWillCauseSps"),
+                    Tr("spsDevModeMenuItem.enableInternalDevMode"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             SessionState.SetBool(Key, !Get());
-        }
-
-        [MenuItem(MenuItems.spsDevMode, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.spsDevMode, Get());
-            return true;
         }
     }
 }

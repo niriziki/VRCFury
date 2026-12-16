@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
 using VF.Utils;
 
 namespace VF.Menu {
@@ -9,27 +10,17 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, true);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.unpackWarning, priority = MenuItems.unpackWarningPriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Unpacking prefabs can genuinely cause issues with the future maintenance and upgradability of your project.\n\n" +
-                    "If you are unpacking prefabs on a regular basis, please, please consider re-evaluating your process and research if prefab variants" +
-                    " or non-destructive linking systems like Armature Link can solve your problem without unpacking.",
-                    "I understand the consequences, stop annoying me",
-                    "Keep unpack warnings"
+                    Tr("unpackWarningMenuItem.warning"),
+                    Tr("unpackWarningMenuItem.unpackingPrefabsCanGenuinely"),
+                    Tr("unpackWarningMenuItem.iUnderstandTheConsequences"),
+                    Tr("unpackWarningMenuItem.keepUnpackWarnings")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.unpackWarning, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.unpackWarning, Get());
-            return true;
         }
     }
 }

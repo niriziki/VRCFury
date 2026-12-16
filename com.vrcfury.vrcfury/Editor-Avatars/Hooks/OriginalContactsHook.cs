@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -51,16 +52,18 @@ namespace VF.Hooks {
          * because it only updates the transforms when that property drawer is shown. This is a VRCSDK issue, and can result in
          * the colliders being unset or set improperly, which breaks things later like global collider finger detection.
          * We force the VRCSDK to update the global contacts immediately upon avatar build start to resolve this issue.
+         *
+         * https://feedback.vrchat.com/sdk-bug-reports/p/avatar-auto-collider-transforms-are-not-updated-before-an-upload
          */
         private static void FixInvalidDescriptorColliderInfo(VRCAvatarDescriptor avatar) {
             if (!ReflectionHelper.IsReady<Reflection>()) {
-                throw new Exception("Collider fix methods could not be found, maybe VRCF doesn't support this VRCSDK version?");
+                throw new Exception(Tr("originalContactsHook.colliderFixMethodsCould"));
             }
 
             var editor = Editor.CreateEditor(avatar);
             try {
                 if (!Reflection.AvatarDescriptorEditor3.IsInstanceOfType(editor)) {
-                    throw new Exception("Avatar descriptor editor was not a AvatarDescriptorEditor3");
+                    throw new Exception(Tr("originalContactsHook.avatarDescriptorEditorWas"));
                 }
 
                 Reflection.avatarDescriptor.SetValue(editor, avatar);
@@ -69,7 +72,7 @@ namespace VF.Hooks {
                 foreach (var f in Reflection.ColliderFields) {
                     var collider = (VRCAvatarDescriptor.ColliderConfig)f.GetValue(avatar);
                     if (collider.isMirrored && f.Name.EndsWith("L") && Reflection.MirrorCollider != null && Reflection.MirrorCollider.GetParameters().Length == 2) {
-                        var so = new SerializedObject(avatar);
+                        using var so = new SerializedObject(avatar);
                         var leftProp = so.FindProperty(f.Name);
                         var rightProp = so.FindProperty(f.Name.Substring(0, f.Name.Length - 1) + "R");
                         if (leftProp != null && rightProp != null) {

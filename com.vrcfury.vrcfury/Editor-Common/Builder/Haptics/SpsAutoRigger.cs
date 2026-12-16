@@ -1,8 +1,9 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditorInternal;
 using UnityEngine;
-using UnityEngine.Rendering;
 using VF.Exceptions;
 using VF.Utils;
 using VRC.Dynamics;
@@ -11,27 +12,71 @@ using Object = UnityEngine.Object;
 
 namespace VF.Builder.Haptics {
     internal static class SpsAutoRigger {
-        public static Renderer AutoRig(Renderer renderer, VFGameObject bakeRoot, float worldLength, float worldRadius, float[] activeFromMask) {
-            if (renderer is SkinnedMeshRenderer existingSkin && existingSkin.bones.Length > 1) return renderer;
+        private abstract class Reflection : ReflectionHelper {
+            public static readonly Func<UnityEngine.Component, GameObject, bool> MoveComponentToGameObject =
+                typeof(ComponentUtility).GetMatchingDelegate<Func<UnityEngine.Component, GameObject, bool>>("MoveComponentToGameObject");
+        }
+
+        public static Renderer AutoRig(
+            Renderer renderer,
+            VFGameObject bakeRoot,
+            float worldLength,
+            float worldRadius,
+            float[] activeFromMask,
+            ICollection<Action> finishRendererSwaps
+        ) {
+            if (renderer is SkinnedMeshRenderer existingSkin) {
+                var existingBoneCount = existingSkin.bones.Length;
+                if (existingBoneCount > 1) return renderer;
+                if (existingBoneCount == 0 && existingSkin.sharedMesh.HasSkinningData()) {
+                    // Optimize Game Objects can hide an entire rig from SkinnedMeshRenderer.bones.
+                    var animator = existingSkin.owner().GetComponentInSelfOrParent<Animator>();
+                    if (animator != null && animator.avatar != null && !animator.hasTransformHierarchy) return renderer;
+                }
+            }
 
             SkinnedMeshRenderer skin;
             if (renderer is MeshRenderer mr) {
                 var obj = mr.owner();
-                var staticMesh = mr.GetMesh();
+                var staticMesh = mr.GetMeshForReading();
                 var meshFilter = obj.GetComponent<MeshFilter>();
                 var mats = mr.sharedMaterials;
+                var enabled = mr.enabled;
                 var shadowCastingMode = mr.shadowCastingMode;
                 var receiveShadows = mr.receiveShadows;
                 var lightProbeUsage = mr.lightProbeUsage;
                 var reflectionProbeUsage = mr.reflectionProbeUsage;
                 var probeAnchor = mr.probeAnchor;
 
-                Object.DestroyImmediate(mr);
-                Object.DestroyImmediate(meshFilter);
-
-                skin = obj.AddComponent<SkinnedMeshRenderer>();
+                if (finishRendererSwaps == null) {
+                    Object.DestroyImmediate(mr);
+                    Object.DestroyImmediate(meshFilter);
+                    skin = obj.AddComponent<SkinnedMeshRenderer>();
+                } else {
+                    // Adding directly replaces the MeshRenderer. Moving keeps both available while actions bind.
+                    var temporary = GameObjects.Create("SPS Renderer", obj, removeFromPhysbones: false);
+                    try {
+                        skin = temporary.AddComponent<SkinnedMeshRenderer>();
+                        if (Reflection.MoveComponentToGameObject?.Invoke(skin, obj) != true) {
+                            throw new VRCFBuilderException(Tr("spsAutoRigger.unityCouldNotAttach"));
+                        }
+                    } finally {
+                        temporary.Destroy();
+                    }
+                    finishRendererSwaps.Add(() => {
+                        if (mr != null && skin != null) {
+                            // Carry over changes made to the original by post-bake actions.
+                            if (mr.enabled != enabled) skin.enabled = mr.enabled;
+                            var currentMaterials = mr.sharedMaterials;
+                            if (!mats.SequenceEqual(currentMaterials)) skin.sharedMaterials = currentMaterials;
+                        }
+                        Object.DestroyImmediate(mr);
+                        Object.DestroyImmediate(meshFilter);
+                    });
+                }
                 skin.SetMesh(staticMesh);
                 skin.sharedMaterials = mats;
+                skin.enabled = enabled;
                 skin.shadowCastingMode = shadowCastingMode;
                 skin.receiveShadows = receiveShadows;
                 skin.lightProbeUsage = lightProbeUsage;
@@ -43,10 +88,10 @@ namespace VF.Builder.Haptics {
                 return renderer;
             }
 
-            var mesh = skin.GetMutableMesh("SPS Autorig");
-            if (mesh == null) throw new Exception("Missing mesh");
+            var mesh = skin.GetMutableMesh(Tr("spsAutoRigger.spsAutorig"));
+            if (mesh == null) throw new Exception(Tr("spsAutoRigger.missingMesh"));
 
-            if (skin.bones.Length == 0 || !mesh.HasVertexAttribute(VertexAttribute.BlendWeight)) {
+            if (!mesh.HasSkinningData() || skin.bones.FirstOrDefault() == null) {
                 var mainBone = GameObjects.Create("SpsMainBone", skin.owner());
                 mesh.boneWeights = mesh.vertices.Select(v => new BoneWeight { weight0 = 1 }).ToArray();
                 mesh.bindposes = new[] { Matrix4x4.identity };

@@ -1,14 +1,15 @@
+using static VF.Localization.VFLocale;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Reflection;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VF.Builder;
 using VF.Component;
+using VF.Hooks;
 using VF.Model;
 using VF.Model.Feature;
 using VF.Utils;
@@ -22,28 +23,39 @@ namespace VF.Inspector {
         internal static void AddUnityVersionWarning(VisualElement content) {
 #if UNITY_2022_3_6
             content.Add(VRCFuryEditorUtils.Warn(
-                "Your Unity version (2022.3.6) is outdated and some things may be broken." +
-                $" Please update Unity to the newest recommended version in {AlcomUtils.GetName()}."
+                Tr("vrcFuryComponentEditor.yourUnityVersionIs", AlcomUtils.GetName())
             ));
 #endif
+        }
+
+        internal static void AddRepositoryWarnings(VisualElement content) {
+            var warning = new VisualElement();
+            content.Add(warning);
+            warning.RegisterCallback<AttachToPanelEvent>(async _ => {
+                var message = (await VccRepositoryStatus.GetWarning())?.GetMessage();
+                warning.Clear();
+                if (message != null) warning.Add(VRCFuryEditorUtils.Warn(message));
+            });
         }
 
         internal static C CreateUpgradedClone<C>(C original, out GameObject cloneObject)
             where C : VRCFuryComponent {
             cloneObject = EditorUtility.CreateGameObjectWithHideFlags("", HideFlags.HideAndDontSave);
-            cloneObject.SetActive(false);
-            // Don't use AddComponent<C>, since C might not be the concrete type.
-            var copy = (C)cloneObject.AddComponent(original.GetType());
-            UnitySerializationUtils.CloneSerializable(original, copy);
-            // Some migrations depend on the component's world transform. Don't use gameObjectOverride until after
-            // upgrading, since an upgrade that adds components must not mutate the original prefab.
-            cloneObject.transform.SetPositionAndRotation(original.transform.position, original.transform.rotation);
-            cloneObject.transform.localScale = original.transform.lossyScale;
-
             var wasRunningFakeUpgrade = VRCFury.RunningFakeUpgrade;
             try {
+                cloneObject.SetActive(false);
+                // Don't use AddComponent<C>, since C might not be the concrete type.
+                var copy = (C)cloneObject.AddComponent(original.GetType());
+                UnitySerializationUtils.CloneSerializable(original, copy);
+                // Some migrations depend on the component's world transform.
+                cloneObject.transform.SetPositionAndRotation(original.transform.position, original.transform.rotation);
+                cloneObject.transform.localScale = original.transform.lossyScale;
                 VRCFury.RunningFakeUpgrade = true;
                 copy.Upgrade();
+                foreach (var component in cloneObject.GetComponents<VRCFuryComponent>()) {
+                    component.gameObjectOverride = original.owner();
+                }
+                return copy;
             } catch {
                 DestroyImmediate(cloneObject);
                 cloneObject = null;
@@ -51,19 +63,17 @@ namespace VF.Inspector {
             } finally {
                 VRCFury.RunningFakeUpgrade = wasRunningFakeUpgrade;
             }
-            foreach (var component in cloneObject.GetComponents<VRCFuryComponent>()) {
-                component.gameObjectOverride = original.owner();
-            }
-            return copy;
         }
 
         protected override VisualElement CreateEditor(SerializedObject serializedObject, VRCFuryComponent target) {
-            return VRCFuryEditorUtils.Error("This VRCFury component is not available in this type of project");
+            return VRCFuryEditorUtils.Error(Tr("vrcFuryComponentEditor.thisVrcfuryComponentIs2"));
         }
     }
 
     internal class VRCFuryComponentEditor<T> : UnityEditor.Editor where T : VRCFuryComponent {
         private GameObject dummyObject;
+        private VisualElement previewBody;
+        private readonly List<SerializedObject> previewObjects = new();
 
         public sealed override VisualElement CreateInspectorGUI() {
             VisualElement versionLabel;
@@ -77,13 +87,14 @@ namespace VF.Inspector {
             var content = new VisualElement();
             content.styleSheets.Add(VRCFuryEditorUtils.GetResource<StyleSheet>("VRCFuryStyle.uss"));
             VRCFuryComponentEditor.AddUnityVersionWarning(content);
+            VRCFuryComponentEditor.AddRepositoryWarnings(content);
 
             try {
                 content.Add(CreateInspectorGUIUnsafe(versionLabel));
             } catch (Exception e) {
-                Debug.LogException(new Exception("Failed to render editor", e));
+                Debug.LogException(new Exception(Tr("vrcFuryComponentEditor.failedToRenderEditor2"), e));
                 content.Add(versionLabel);
-                content.Add(VRCFuryEditorUtils.Error("Failed to render editor (see unity console)"));
+                content.Add(VRCFuryEditorUtils.Error(Tr("vrcFuryComponentEditor.failedToRenderEditor")));
             }
 
             return content;
@@ -91,17 +102,16 @@ namespace VF.Inspector {
 
         private VisualElement CreateInspectorGUIUnsafe(VisualElement versionLabel) {
             if (!(target is UnityEngine.Component c)) {
-                return VRCFuryEditorUtils.Error("This isn't a component?");
+                return VRCFuryEditorUtils.Error(Tr("vrcFuryComponentEditor.thisIsnTA"));
             }
             if (!(c is T v)) {
-                return VRCFuryEditorUtils.Error("Unexpected type?");
+                return VRCFuryEditorUtils.Error(Tr("vrcFuryComponentEditor.unexpectedType"));
             }
 
             var loadError = v.GetBrokenMessage();
             if (loadError != null) {
                 return VRCFuryEditorUtils.Error(
-                    $"This VRCFury component failed to load ({loadError}). Please update VRCFury." +
-                    $" If this doesn't help, let us know on the discord at https://vrcfury.com/discord");
+                    Tr("vrcFuryComponentEditor.thisVrcfuryComponentFailed", loadError));
             }
             
             var isInstance = PrefabUtility.IsPartOfPrefabInstance(v);
@@ -129,12 +139,14 @@ namespace VF.Inspector {
                 // We need to prevent our added children from being bound to
                 // the original component by unity
                 body = new BindingBlock();
+                previewBody = body;
                 body.SetEnabled(false);
 
                 var children = copyGameObject.GetComponents<T>();
-                if (children.Length != 1) body.Add(VRCFuryComponentHeader.CreateHeaderOverlay("Legacy Multi-Component"));
+                if (children.Length != 1) body.Add(VRCFuryComponentHeader.CreateHeaderOverlay(Tr("vrcFuryComponentEditor.legacyMultiComponent")));
                 foreach (var child in children) {
                     var childSo = new SerializedObject(child);
+                    previewObjects.Add(childSo);
                     var childEditor = _CreateEditor(childSo, child);
                     if (children.Length > 1) childEditor.AddToClassList("vrcfMultipleHeaders");
                     childEditor.Bind(childSo);
@@ -162,7 +174,7 @@ namespace VF.Inspector {
                 var isDeleted = EditorOnlyUtils.IsInsideEditorOnly(c.owner());
                 if (isDeleted && !hasDelete) {
                     warning.Add(VRCFuryEditorUtils.Error(
-                        "This VRCFury component is placed within an object that is tagged as EditorOnly or has a vrcfury 'Delete During Upload' component, and thus will not do anything!"));
+                        Tr("vrcFuryComponentEditor.thisVrcfuryComponentIs")));
                 }
                 
                 return warning;
@@ -172,6 +184,12 @@ namespace VF.Inspector {
         }
 
         public void OnDestroy() {
+            if (previewBody != null) {
+                foreach (var child in previewBody.Children()) child.Unbind();
+                previewBody = null;
+            }
+            foreach (var serialized in previewObjects) serialized.Dispose();
+            previewObjects.Clear();
             if (dummyObject) {
                 DestroyImmediate(dummyObject);
             }
@@ -183,17 +201,7 @@ namespace VF.Inspector {
             }
 
             var output = new VisualElement();
-            var type = target.GetType();
-            var attr = type.GetCustomAttribute<AddComponentMenu>();
-            string title;
-            if (attr != null) {
-                title = attr.componentMenu;
-                title = Regex.Replace(title, @".*/", "");
-                title = Regex.Replace(title, @"^vrcfury[^a-zA-Z0-9]*", "", RegexOptions.IgnoreCase);
-            } else {
-                title = target.GetType().Name;
-                title = Regex.Replace(title, @"(a-z)([A-Z])", "$1 $2");
-            }
+            var title = EditorMenuHook.GetComponentTitle(target.GetType());
             output.Add(VRCFuryComponentHeader.CreateHeaderOverlay(title));
             output.Add(CreateEditor(serializedObject, target));
             return output;
@@ -204,8 +212,7 @@ namespace VF.Inspector {
         }
         
         private VisualElement CreateOverrideLabel() {
-            var baseText = "The VRCFury features in this prefab are overridden on this instance. Please revert them!" +
-                           " If you apply, it may corrupt data in the changed features.";
+            var baseText = Tr("vrcFuryComponentEditor.theVrcfuryFeaturesIn");
             var overrideLabel = VRCFuryEditorUtils.Error(baseText);
             overrideLabel.SetVisible(false);
 
@@ -240,7 +247,7 @@ namespace VF.Inspector {
 
             var label = new Button()
                 .OnClick(Open)
-                .Text("Edit in Prefab")
+                .Text(Tr("vrcFuryComponentEditor.editInPrefab"))
                 .TextAlign(TextAnchor.MiddleCenter)
                 .TextWrap()
                 .Padding(3, 5)

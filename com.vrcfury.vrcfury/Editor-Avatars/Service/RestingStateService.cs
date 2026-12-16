@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using UnityEditor;
 using UnityEngine;
 using VF.Builder;
 using VF.Component;
-using VF.Exceptions;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Model;
@@ -29,53 +29,55 @@ namespace VF.Service {
         [VFAutowired] private readonly ActionClipService actionClipService;
         [VFAutowired] private readonly AvatarBindingStateService bindingstateService;
         [VFAutowired] private readonly AllClipsService allClipsService;
-        private readonly List<PendingClip> pendingClips = new List<PendingClip>();
+        [VFAutowired] private readonly WorkLogService workLog;
+        private readonly List<(VFClip clip, BuildScope.Snapshot scope)> pendingClips = new();
 
-        public class PendingClip {
-            public VFClip clip;
-            public string owner;
-        }
-
-        public void ApplyClipToRestingState(VFClip clip, string owner = null) {
+        public void ApplyClipToRestingState(VFClip clip) {
             var copy = clip?.Clone() as VFClip;
-            pendingClips.Add(new PendingClip { clip = copy, owner = owner ?? globals.currentFeatureName });
+            pendingClips.Add((copy, BuildScope.Capture()));
             allClipsService.AddAdditionalManagedClip(copy);
         }
 
-        public void OnPhaseChanged() {
-            if (!pendingClips.Any()) return;
+        public void OnPhaseChanged(FeatureOrder finishedPhase) {
+            if (pendingClips.Count == 0) return;
 
-            var debugLog = new List<string>();
-            
-            foreach (var pending in pendingClips) {
-                bindingstateService.ApplyClip(pending.clip, pending.owner);
-                foreach (var pair in pending.clip.GetAllCurves()) {
-                    var binding = pair.Item1;
-                    var curve = pair.Item2;
-                    var value = curve.GetLast();
-                    debugLog.Add($"{binding.PrettyString()} = {value}\n  via {pending.owner}");
-                    StoreBinding(binding, value, pending.owner);
-                }
+            var report = new List<string>();
+            foreach (var (clip, scope) in pendingClips) {
+                BuildScope.Run(scope, () => {
+                    var owner = BuildScope.CurrentDescription;
+                    bindingstateService.ApplyClip(clip, owner);
+                    foreach (var (binding, value) in clip.GetLastValues()) {
+                        report.Add(Tr("restingStateService.via", binding.PrettyString(), value, owner));
+                        StoreBinding(binding, value, owner);
+                    }
+                });
             }
             pendingClips.Clear();
             stored.Clear();
-            
-            Debug.Log("Resting state report:\n" + debugLog.Join('\n'));
+
+            if (report.Count > 0) {
+                workLog.AddSection(Tr("restingStateService.restingStateAfter", finishedPhase), report.Join('\n'));
+            }
         }
 
         [FeatureBuilderAction(FeatureOrder.ApplyImplicitRestingStates)]
         public void ApplyImplicitRestingStates() {
+            var skipFields = new Dictionary<FieldInfo, bool>();
+            bool ShouldSkip(FieldInfo field) {
+                if (field == null) return false;
+                if (skipFields.TryGetValue(field, out var skip)) return skip;
+                return skipFields[field] = field.IsDefined(typeof(DoNotApplyRestingStateAttribute), false);
+            }
             foreach (var component in avatarObject.GetComponentsInSelfAndChildren<VRCFuryComponent>()) {
                 var path = component.owner().GetPath(avatarObject, true);
-                var owner = $"{component.GetType().Name} on {path}";
-                try {
+                BuildScope.Run(Tr("restingStateService.on", component.GetType().Name, path), () => {
                     UnitySerializationUtils.Iterate(component, visit => {
-                        if (visit.field?.GetCustomAttribute<DoNotApplyRestingStateAttribute>() != null) {
+                        if (ShouldSkip(visit.field)) {
                             return UnitySerializationUtils.IterateResult.Skip;
                         }
                         if (visit.value is State action) {
                             var built = actionClipService.BuildOff(action);
-                            ApplyClipToRestingState(built, owner: $"{component.GetType().Name} on {path}");
+                            ApplyClipToRestingState(built);
                         }
                         if (visit.value is FullController fc) {
                             if (!string.IsNullOrWhiteSpace(fc.toggleParam)) {
@@ -86,14 +88,12 @@ namespace VF.Service {
                                         new ObjectToggleAction { obj = rootObj, mode = ObjectToggleAction.Mode.TurnOn }
                                     }
                                 });
-                                ApplyClipToRestingState(built, owner: owner);
+                                ApplyClipToRestingState(built);
                             }
                         }
                         return UnitySerializationUtils.IterateResult.Continue;
                     });
-                } catch(Exception e) {
-                    throw new ExceptionWithCause($"Failed to handle {owner}", e);
-                }
+                });
             }
         }
 
@@ -110,10 +110,14 @@ namespace VF.Service {
             if (stored.TryGetValue(binding, out var otherStored)) {
                 if (value != otherStored.value) {
                     throw new Exception(
-                        "VRCFury was told to set the resting pose of a property to two different values.\n\n" +
-                        $"Property: {binding.PrettyString()}\n\n" +
-                        $"{otherStored.owner} set it to {otherStored.value}\n\n" +
-                        $"{owner} set it to {value}");
+                        Tr(
+                            "restingStateService.vrcfuryWasToldTo",
+                            binding.PrettyString(),
+                            otherStored.owner,
+                            otherStored.value,
+                            owner,
+                            value
+                        ));
                 }
             }
             stored[binding] = new StoredEntry() {

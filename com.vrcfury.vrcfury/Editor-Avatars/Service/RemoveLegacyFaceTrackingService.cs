@@ -2,13 +2,12 @@ using System.Linq;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using VF.Feature;
 using VF.Feature.Base;
 using VF.Injector;
-using VF.Model.Feature;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 #if VRCSDK_HAS_FACE_TRACKING
-using VF.Builder;
 using VRC.SDKBase;
 #endif
 
@@ -24,11 +23,11 @@ namespace VF.Service {
                 var result = new Dictionary<Renderer, (bool visemes, bool eyelids)>();
 #if VRCSDK_HAS_FACE_TRACKING
                 // Inspect all components, including controllers whose FT merge has not run yet.
-                foreach (var full in globals.allFeaturesInRun.OfType<FullController>()) {
+                foreach (var builder in globals.allBuildersInRun.OfType<FullControllerBuilder>()) {
+                    var full = builder.model;
                     var sets = (full.faceTrackingBlendshapeSets ?? new()).Where(set => set != null).ToArray();
                     var behaviors = (full.faceTrackingParameterBehaviors ?? new()).Where(behavior => behavior != null).ToArray();
-                    foreach (var entry in full.faceTrackingMeshes ?? new()) {
-                        var renderer = entry.Resolve(avatar.gameObject, objectPaths, armatureCache);
+                    foreach (var renderer in builder.ResolveFaceTrackingMeshes()) {
                         if (renderer == null) continue;
                         var previous = result.GetOrDefault(renderer);
                         result[renderer] = (previous.visemes || sets.Any(FaceTrackingUtils.UsesVisemeInputs)
@@ -44,14 +43,10 @@ namespace VF.Service {
 
         public (bool visemes, bool eyelids) GetHandled(Renderer renderer) =>
             renderer != null ? handled.Value.GetOrDefault(renderer) : default;
-#if VRCSDK_HAS_FACE_TRACKING
-        [VFAutowired] private readonly VRCFObjectPathCache objectPaths;
-        [VFAutowired] private readonly VRCFArmatureCache armatureCache;
-#endif
 
         [FeatureBuilderAction(FeatureOrder.RemoveLegacyFaceTracking)]
         public void Apply() {
-            if (globals.allFeaturesInRun.OfType<RemoveBlinking>().Any())
+            if (globals.allBuildersInRun.Any(builder => builder is RemoveBlinkingBuilder))
                 avatar.customEyeLookSettings.eyelidType = VRCAvatarDescriptor.EyelidType.None;
 #if VRCSDK_HAS_FACE_TRACKING
             var eyes = avatar.customEyeLookSettings;

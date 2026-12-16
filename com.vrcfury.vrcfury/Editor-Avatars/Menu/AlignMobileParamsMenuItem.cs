@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
 using VF.Utils;
 
 namespace VF.Menu {
@@ -9,28 +10,17 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, true);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.alignMobile, priority = MenuItems.alignMobilePriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Disabling this option makes properly synchronizing avatars between desktop and mobile very difficult." +
-                    " When disabled, you must ensure manually that the parameter files match EXACTLY on both desktop and mobile," +
-                    " and this may not even be possible if non-destructive tools like VRCFury are used on the avatar." +
-                    " Are you sure you want to continue?",
-                    "Yes, disable mobile parameter alignment",
-                    "Cancel"
+                    Tr("alignMobileParamsMenuItem.warning"),
+                    Tr("alignMobileParamsMenuItem.disablingThisOptionMakes"),
+                    Tr("alignMobileParamsMenuItem.yesDisableMobileParameter"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.alignMobile, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.alignMobile, Get());
-            return true;
         }
     }
 }

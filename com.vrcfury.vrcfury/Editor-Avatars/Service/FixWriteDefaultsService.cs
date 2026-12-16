@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,6 +7,7 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using VF.Builder;
+using VF.Feature;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Model.Feature;
@@ -26,11 +28,12 @@ namespace VF.Service {
         [VFAutowired] private readonly FullBodyEmoteService fullBodyEmoteService;
         [VFAutowired] private readonly ClipFactoryService clipFactory;
         [VFAutowired] private readonly ControllersService controllers;
+        [VFAutowired] private readonly WorkLogService workLog;
         private VFAvatarController fx => controllers.GetFx();
 
         public void RecordDefaultNow(VFBinding binding, bool isFloat, bool force = false) {
             if (binding.IsAnimatorBinding()) return;
-            if (GetDefaultClip().GetCurve(binding, isFloat) != null) return;
+            if (GetDefaultClip().HasCurve(binding, isFloat)) return;
 
             var shouldRecord = force;
             if (!shouldRecord) {
@@ -64,7 +67,7 @@ namespace VF.Service {
                 _defaultLayer.NewState("Defaults").WithAnimation(_defaultClip);
             }
             if (_defaultLayer == null) {
-                throw new Exception("Defaults layer disappeared during the build. Please report this on the discord.");
+                throw new Exception(Tr("fixWriteDefaultsService.defaultsLayerDisappearedDuring"));
             }
             return _defaultClip;
         }
@@ -82,31 +85,25 @@ namespace VF.Service {
 
         [FeatureBuilderAction(FeatureOrder.RecordAllDefaults)]
         public void RecordAllDefaults() {
-            var propsInNonFx = new HashSet<VFBinding>();
+            var states = GetMaintainedLayers(fx).SelectMany(layer => layer.allStates).Where(state => state.writeDefaultValues);
+            var bindings = new AnimatorIterator.Clips().FromStates(states)
+                .SelectMany(clip => clip.GetBindingTypes())
+                .Where(pair => !pair.binding.IsAnimatorBinding())
+                .ToHashSet();
+            if (bindings.Count == 0) return;
+
             foreach (var c in controllers.GetAllUsedControllers()) {
                 if (c.GetType() == VRCAvatarDescriptor.AnimLayerType.FX) continue;
-                foreach (var layer in c.GetLayers()) {
-                    // FullBodyEmoteService anims may have non-muscle properties, but they are ALWAYS
-                    // also present in the FX triggering layer, meaning they are safe to record defaults for, because any
-                    // time the full body anim is on, the fx clip will also be on.
-                    if (fullBodyEmoteService.DidAddLayer(layer)) continue;
-                    foreach (var clip in new AnimatorIterator.Clips().From(layer)) {
-                        foreach (var binding in clip.GetAllBindings()) {
-                            propsInNonFx.Add(binding.Normalize());
-                        }
+                // Full body emotes also animate these properties in their FX layer.
+                var layers = c.GetLayers().Where(layer => !fullBodyEmoteService.DidAddLayer(layer));
+                foreach (var clip in c.GetClips(layers)) {
+                    foreach (var binding in clip.GetAllBindings()) {
+                        if (binding.IsAnimatorBinding()) continue;
+                        bindings.Remove((binding, true));
+                        bindings.Remove((binding, false));
                     }
                 }
             }
-
-            var bindings = GetMaintainedLayers(fx)
-                .SelectMany(layer => new AnimatorIterator.States().From(layer))
-                .Where(state => state.writeDefaultValues)
-                .SelectMany(state => new AnimatorIterator.Clips().From(state))
-                .SelectMany(clip => clip.GetFloatBindings().Select(binding => (binding, isFloat: true))
-                    .Concat(clip.GetObjectBindings().Select(binding => (binding, isFloat: false))))
-                .Distinct()
-                .Where(pair => !propsInNonFx.Contains(pair.binding.Normalize()))
-                .ToArray();
 
             foreach (var (binding, isFloat) in bindings) {
                 RecordDefaultNow(binding, isFloat);
@@ -160,24 +157,27 @@ namespace VF.Service {
             return;
 #pragma warning disable CS0162
             var analysis = DetectExistingWriteDefaults(avatar);
-            var fixSetting = globals.allFeaturesInRun.OfType<FixWriteDefaults>().FirstOrDefault();
+            var fixSetting = globals.allBuildersInRun.OfType<FixWriteDefaultsBuilder>().FirstOrDefault()?.model;
             var mode = FixWriteDefaults.FixWriteDefaultsMode.Disabled;
 
-            if (globals.allFeaturesInRun.OfType<MmdCompatibility>().Any()) {
+            if (globals.allBuildersInRun.Any(builder => builder is MmdCompatibilityBuilder)) {
                 mode = FixWriteDefaults.FixWriteDefaultsMode.ForceOn;
             } else if (fixSetting != null) {
                 mode = fixSetting.mode;
             } else if (analysis.isBroken) {
-                var ask = DialogUtils.DisplayDialogComplex("VRCFury",
-                    "VRCFury has detected a (likely) broken mix of Write Defaults on your avatar base." +
-                    " This may cause weird issues to happen with your animations," +
-                    " such as toggles or animations sticking on or off forever.\n\n" +
-                    "VRCFury can try to fix this for you automatically. Should it try?\n\n" +
-                    "You can easily undo this change by removing the 'Fix Write Defaults' component that will be added to your avatar root.\n\n" +
-                    $"(Debug info: {analysis.debugInfo}, VRCF will try to convert to {(analysis.shouldBeOnIfWeAreInControl ? "ON" : "OFF")})",
-                    "Auto-Fix",
-                    "Skip",
-                    "Skip and stop asking");
+                var ask = DialogUtils.DisplayDialogComplex(Tr("common.vrcfury"),
+                    Tr(
+                        "fixWriteDefaultsService.vrcfuryHasDetectedA",
+                        analysis.debugInfo,
+                        Tr(
+                            analysis.shouldBeOnIfWeAreInControl
+                                ? "fixWriteDefaultsService.writeDefaultsOn"
+                                : "fixWriteDefaultsService.writeDefaultsOff"
+                        )
+                    ),
+                    Tr("fixWriteDefaultsService.autoFix"),
+                    Tr("fixWriteDefaultsService.skip"),
+                    Tr("fixWriteDefaultsService.skipAndStopAsking"));
                 if (ask == 0) {
                     mode = FixWriteDefaults.FixWriteDefaultsMode.Auto;
                 }
@@ -208,13 +208,34 @@ namespace VF.Service {
                 useWriteDefaults = analysis.shouldBeOnIfWeAreNotInControl;
             }
             
-            Debug.Log("VRCFury is fixing write defaults "
-                      + (applyToUnmanagedLayers ? "(ALL layers)" : "(Only managed layers)") + " -> "
-                      + (useWriteDefaults ? "ON" : "OFF")
-                      + $" counts ({analysis.debugInfo})"
-                      + $" mode ({mode})"
-                      + (analysis.weirdStates.Count > 0 ? ("\n\nWeird states: " + analysis.weirdStates.Join(',')) : "")
-            );
+            var modeName = mode.ToString();
+            var writeDefaultsLabel = useWriteDefaults
+                ? Tr("fixWriteDefaultsService.writeDefaultsOn")
+                : Tr("fixWriteDefaultsService.writeDefaultsOff");
+            var layersLabel = applyToUnmanagedLayers
+                ? Tr("fixWriteDefaultsService.allLayers")
+                : Tr("fixWriteDefaultsService.managedLayers");
+            var report = new List<string> {
+                Tr(
+                    "fixWriteDefaultsService.modeSetWriteDefaults",
+                    FixWriteDefaultsBuilder.GetModeLabel(modeName) ?? modeName,
+                    writeDefaultsLabel,
+                    layersLabel
+                )
+            };
+            if (analysis.controllerCounts.Count > 0) {
+                report.Add(Tr(
+                    "fixWriteDefaultsService.originalStateCounts",
+                    analysis.controllerCounts.Select(count => $"* {count}").Join('\n')
+                ));
+            }
+            if (analysis.weirdStates.Count > 0) {
+                report.Add(Tr(
+                    "fixWriteDefaultsService.inconsistentStates",
+                    analysis.weirdStates.Select(state => $"* {state}").Join('\n')
+                ));
+            }
+            workLog.AddSection(Tr("fixWriteDefaultsService.writeDefaultsReport"), report.Join("\n\n"));
 
             _buildSettings = new BuildSettings {
                 applyToUnmanagedLayers = applyToUnmanagedLayers,
@@ -225,7 +246,7 @@ namespace VF.Service {
 
         private BuildSettings GetBuildSettings() {
             if (_buildSettings == null) {
-                throw new InvalidOperationException("Write Defaults strategy was requested before it was determined");
+                throw new InvalidOperationException(Tr("fixWriteDefaultsService.writeDefaultsStrategyWas"));
             }
             return _buildSettings;
         }
@@ -249,7 +270,8 @@ namespace VF.Service {
             public bool isBroken;
             public bool shouldBeOnIfWeAreInControl;
             public bool shouldBeOnIfWeAreNotInControl;
-            public string debugInfo;
+            public string debugInfo => controllerCounts.Join(", ");
+            public IList<string> controllerCounts;
             public IList<string> weirdStates;
         }
 
@@ -276,17 +298,16 @@ namespace VF.Service {
             var debugList = new List<string>();
             foreach (var info in controllerInfos) {
                 var entries = new List<string>();
-                if (info.onStates.Count > 0) entries.Add(info.onStates.Count + " on");
-                if (info.offStates.Count > 0) entries.Add(info.offStates.Count + " off");
-                if (info.directOnStates.Count > 0) entries.Add(info.directOnStates.Count + " direct-on");
-                if (info.directOffStates.Count > 0) entries.Add(info.directOffStates.Count + " direct-off");
-                if (info.additiveOnStates.Count > 0) entries.Add(info.additiveOnStates.Count + " additive-on");
-                if (info.additiveOffStates.Count > 0) entries.Add(info.additiveOffStates.Count + " additive-off");
+                if (info.onStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.on", info.onStates.Count));
+                if (info.offStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.off", info.offStates.Count));
+                if (info.directOnStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.directOn", info.directOnStates.Count));
+                if (info.directOffStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.directOff", info.directOffStates.Count));
+                if (info.additiveOnStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.additiveOn", info.additiveOnStates.Count));
+                if (info.additiveOffStates.Count > 0) entries.Add(Tr("fixWriteDefaultsService.additiveOff", info.additiveOffStates.Count));
                 if (entries.Count > 0) {
-                    debugList.Add($"{info.type}:{entries.Join('|')}");
+                    debugList.Add($"{info.type}: {entries.Join(", ")}");
                 }
             }
-            var debugInfo = debugList.Join(", ");
 
             IList<string> Collect(Func<ControllerInfo, IEnumerable<string>> fn) {
                 return controllerInfos.SelectMany(info => fn(info).Select(s => $"{info.type} | {s}")).ToList();
@@ -314,7 +335,7 @@ namespace VF.Service {
                 isBroken = weirdStates.Count > 0,
                 shouldBeOnIfWeAreInControl = shouldBeOnIfWeAreInControl,
                 shouldBeOnIfWeAreNotInControl = shouldBeOnIfWeAreNotInControl,
-                debugInfo = debugInfo,
+                controllerCounts = debugList,
                 weirdStates = weirdStates
             };
         }

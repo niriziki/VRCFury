@@ -1,6 +1,6 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace VF.Utils {
     internal static class VRCFEnumUtils {
@@ -8,7 +8,7 @@ namespace VF.Utils {
             try {
                 return Enum.GetName(enumval.GetType(), enumval);
             } catch(Exception) {
-                return "Unknown Enum";
+                return Tr("vrcfEnumUtils.unknownEnum");
             }
         }
 
@@ -21,11 +21,15 @@ namespace VF.Utils {
         }
         
         public static IList<T> GetValues<T>() {
-            return Enum.GetValues(typeof(T)).Cast<T>().ToArray();
+            return (T[])Enum.GetValues(typeof(T));
         }
         
-        public static bool IsValid(Enum enumval) {
-            return Enum.IsDefined(enumval.GetType(), enumval);
+        private static class DefinedValues<T> where T : struct, Enum {
+            public static readonly HashSet<T> values = new HashSet<T>(GetValues<T>());
+        }
+
+        public static bool IsValid<T>(T value) where T : struct, Enum {
+            return DefinedValues<T>.values.Contains(value);
         }
     }
 }

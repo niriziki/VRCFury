@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Immutable;
 using UnityEngine;
 using VF.Builder;
 using VF.Feature.Base;
@@ -15,6 +16,7 @@ namespace VF.Service {
     [VFService]
     internal class FixAnimatedPhysbonesService {
         [VFAutowired] private readonly GlobalsService globals;
+        [VFAutowired] private readonly WorkLogService workLog;
         [VFAutowired] private readonly VRCFArmatureCache armatureCache;
         private VFGameObject avatarObject => globals.avatarObject;
 
@@ -25,7 +27,10 @@ namespace VF.Service {
                 var root = physbone.GetRootTransform();
                 if (root == avatarObject || bones.Contains(root)) {
                     if (!physbone.isAnimated) {
-                        Debug.LogWarning($"Marking physbone on {physbone.owner().GetPath(avatarObject, true)} as animated since it targets a humanoid bone");
+                        workLog.AddNote(Tr(
+                            "fixAnimatedPhysbonesService.markedPhysboneOnAs",
+                            physbone.owner().GetPath(avatarObject, true)
+                        ));
                         physbone.isAnimated = true;
                     }
                 }

@@ -4,7 +4,7 @@ using UnityEngine;
 using VF.Model;
 
 namespace VF.Component {
-    [AddComponentMenu("VRCFury/SPS Socket (VRCFury)")]
+    [AddComponentMenu("")]
     internal class VRCFuryHapticSocket : VRCFuryComponent {
         public enum AddLight {
             None,
@@ -26,6 +26,17 @@ namespace VF.Component {
             Ring
         }
 
+#if UNITY_EDITOR
+        [Serializable]
+        internal struct DeformationNode {
+            public Transform source;
+            public bool collapse;
+            public bool twoWay;
+            public bool radiusOffset;
+            public float radiusLimit;
+        }
+#endif
+
         public AddLight addLight = AddLight.Auto;
         public new string name;
         public string oscId;
@@ -34,6 +45,7 @@ namespace VF.Component {
         [Obsolete, HideInInspector] public bool unitsInMeters = true;
         public bool addMenuItem = true;
         public GuidTexture2d menuIcon;
+        public string menuGlobalParameter;
         public bool enableAuto = true;
         public Vector3 position;
         public Vector3 rotation;

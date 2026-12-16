@@ -53,10 +53,22 @@ void SpsGetBakedPosition(uint vertexId, out float3 position, out float3 normal, 
     #ifdef SPS_HAS_BLENDSHAPES
     // Saves ~0.2s per vertex variant.
     float blendshapeValues[SPS_MAX_BLENDSHAPES] = {
-        _SPS_Blendshape0, _SPS_Blendshape1, _SPS_Blendshape2, _SPS_Blendshape3,
-        _SPS_Blendshape4, _SPS_Blendshape5, _SPS_Blendshape6, _SPS_Blendshape7,
-        _SPS_Blendshape8, _SPS_Blendshape9, _SPS_Blendshape10, _SPS_Blendshape11,
-        _SPS_Blendshape12, _SPS_Blendshape13, _SPS_Blendshape14, _SPS_Blendshape15,
+        _SPS_Blendshape0,
+        _SPS_Blendshape1,
+        _SPS_Blendshape2,
+        _SPS_Blendshape3,
+        _SPS_Blendshape4,
+        _SPS_Blendshape5,
+        _SPS_Blendshape6,
+        _SPS_Blendshape7,
+        _SPS_Blendshape8,
+        _SPS_Blendshape9,
+        _SPS_Blendshape10,
+        _SPS_Blendshape11,
+        _SPS_Blendshape12,
+        _SPS_Blendshape13,
+        _SPS_Blendshape14,
+        _SPS_Blendshape15,
     };
 
     uint count = sps_to_uint(_SPS_BlendshapeCount);

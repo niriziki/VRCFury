@@ -1,3 +1,4 @@
+#if VRCSDK_NEEDS_DYNAMICS_PLAY_MODE_RESET
 using System;
 using System.Reflection;
 using UnityEditor;
@@ -9,7 +10,6 @@ namespace VF.Hooks.VrcsdkFixes {
      */
     internal static class FixVrcDynamicsNotWorking {
 
-        [ReflectionHelperOptional]
         private abstract class Reflection : ReflectionHelper {
             public static readonly Type VRCAvatarDynamicsScheduler = ReflectionUtils.GetTypeFromAnyAssembly("VRC.Dynamics.VRCAvatarDynamicsScheduler");
             public static readonly FieldInfo latestCompletedFrameNumber = VRCAvatarDynamicsScheduler?
@@ -29,3 +29,4 @@ namespace VF.Hooks.VrcsdkFixes {
         }
     }
 }
+#endif

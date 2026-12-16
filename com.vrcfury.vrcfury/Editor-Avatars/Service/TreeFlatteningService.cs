@@ -70,10 +70,7 @@ namespace VF.Service {
                 .SelectMany(driver => driver.parameters)
                 .Select(p => p.name);
             animatedParams.UnionWith(driven);
-            var aaps = fx.GetClips()
-                .SelectMany(clip => clip.GetFloatBindings())
-                .Where(b => b.GetPropType() == EditorCurveBindingType.Aap)
-                .Select(b => b.propertyName);
+            var aaps = fx.GetClips().SelectMany(clip => clip.GetAnimatedParameters());
             animatedParams.UnionWith(aaps);
             return animatedParams;
         }
@@ -164,11 +161,11 @@ namespace VF.Service {
 
                 // If the two clips share any bindings, don't merge them since they
                 // would normally be additive
-                if (firstClip.GetAllBindings().Intersect(clip.GetAllBindings()).Any()) {
+                if (firstClip.SharesBindingWith(clip)) {
                     return child;
                 }
 
-                firstClip.SetCurves(clip.GetAllCurves());
+                firstClip.CopyFrom(clip);
                 firstClip.name = firstClip.name + " + " + clip.name;
                 return System.Array.Empty<VFTreeChild>();
             });

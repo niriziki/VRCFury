@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -49,7 +50,7 @@ namespace VF.Hooks {
             var go = (VFGameObject)__0;
             if (Application.isPlaying) {
                 if (go.GetComponent<VRCFuryTest>() != null || GetPlayModeState(go) != PlayModeState.Fresh) {
-                    Debug.LogWarning($"VRCFury is preventing OnPreprocessAvatar from running on {__0.name} because it already ran on that object");
+                    // Debug.LogWarning($"VRCFury is preventing OnPreprocessAvatar from running on {__0.name} because it already ran on that object");
                     __result = true;
                     return false;
                 }
@@ -66,12 +67,9 @@ namespace VF.Hooks {
 
         private static void ShowFailDialog() {
             EditorUtility.DisplayDialog(
-                "Error",
-                "Avatar preprocessors have already run on this object and can not be run again." +
-                " You may be trying to upload a test copy of your avatar, which is not allowed." +
-                " Running preprocessors multiple times can cause various bugs, such as as parameter desync on different platforms," +
-                " worse performance due to optimizers running multiple times, and other unexpected outcomes.",
-                "Ok"
+                Tr("runPreprocessorsOnlyOncePatch.error"),
+                Tr("runPreprocessorsOnlyOncePatch.avatarPreprocessorsHaveAlready"),
+                Tr("common.ok")
             );
         }
 

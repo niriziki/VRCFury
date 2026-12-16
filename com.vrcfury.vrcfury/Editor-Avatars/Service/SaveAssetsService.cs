@@ -1,14 +1,15 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 using VF.Builder;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Plugin;
 using VF.Utils;
+using VF.Utils.Controller;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
 
@@ -20,34 +21,53 @@ namespace VF.Service {
         [VFAutowired] private readonly VFGameObject avatarObject;
         [VFAutowired] private readonly OriginalAvatarService originalAvatarService;
         [VFAutowired] private readonly IAvatarOutput avatarOutput;
+        [VFAutowired] private readonly AnimationBindingReportService bindingReport;
+        [VFAutowired] private readonly WorkLogService workLog;
         private readonly Lazy<SaveAssetsSession> session;
 
         public SaveAssetsService() {
             session = new Lazy<SaveAssetsSession>(() => {
                 var outputDirName = originalAvatarService.GetOriginalName() ?? avatarObject.name;
-                return new SaveAssetsSession(outputDirName);
+                return new SaveAssetsSession(outputDirName, (asset, isMainAsset) => {
+                    if (asset is not VRCExpressionsMenu) workLog.RecordSavedAsset(asset, isMainAsset);
+                });
             });
-        }
-
-        [FeatureBuilderAction(FeatureOrder.SaveAssets)]
-        public void Run() {
-            Run(controllers.GetAllUsedControllers());
         }
 
         public SaveAssetsSession Session => session.Value;
 
-        public void Run(IEnumerable<VFAvatarController> controllersToSave) {
-            var controllersToSaveArray = controllersToSave.ToArray();
-            foreach (var controller in controllersToSaveArray) {
-                controller.name = $"VRCFury {controller.GetType()}";
-                var saved = controller.Save(avatarObject, Session);
-                avatarOutput.SetAvatarController(controller.GetType(), saved);
-            }
+        public AnimatorController SaveController(VFController controller, VFGameObject bindingRoot) {
+            return controller.Save(
+                bindingRoot,
+                Session,
+                reportBindingChange: bindingReport.AddChange
+            );
+        }
+
+        private void SaveAvatarController(VFAvatarController controller) {
+            controller.name = $"VRCFury {controller.GetType()}";
+            var saved = SaveController(controller, avatarObject);
+            avatarOutput.SetAvatarController(controller.GetType(), saved);
+        }
+
+        public void SaveCompressionChanges(VFAvatarController actionController = null) {
+            if (actionController != null) SaveAvatarController(actionController);
+            // Alignment can replace the descriptor's parameter asset even if no compression layer was added.
+            Session.SaveAssetAndChildren(avatar);
+            Session.FlushAssets();
+        }
+
+        [FeatureBuilderAction(FeatureOrder.SaveAssets)]
+        public void Run() {
+            var used = controllers.GetAllUsedControllers();
+            foreach (var controller in used) SaveAvatarController(controller);
             if (avatarOutput.AppliesToAvatarInPlace
-                && controllersToSaveArray.Any(controller => controller == controllers.GetFx())) {
+                && used.Any(controller => controller.GetType() == VRCAvatarDescriptor.AnimLayerType.FX)) {
                 var rootAnimator = avatarObject.GetComponent<Animator>();
                 if (rootAnimator != null && rootAnimator.runtimeAnimatorController != null) {
-                    rootAnimator.runtimeAnimatorController = avatarOutput.GetAvatarController(controllers.GetFx().GetType()).Item2;
+                    var fxController = avatarOutput.GetAvatarController(VRCAvatarDescriptor.AnimLayerType.FX).Item2;
+                    // Assigning the controller reinitializes the Animator, which can compile editor preview shader variants.
+                    ShaderExtensions.WithAsyncCompilationDuringBuild(() => rootAnimator.runtimeAnimatorController = fxController);
                 }
             }
 
@@ -69,7 +89,7 @@ namespace VF.Service {
                 Session.SaveAssetAndChildren(animator);
             }
 
-            Session.Finish();
+            Session.FlushAssets();
         }
 
         internal static void NameMenuAssets(VRCExpressionsMenu root) {

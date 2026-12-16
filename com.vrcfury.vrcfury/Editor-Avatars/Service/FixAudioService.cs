@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -45,8 +46,8 @@ namespace VF.Service {
                 if (input.loadInBackground || input.loadType != AudioClipLoadType.DecompressOnLoad) {
                     output = input;
                 } else {
-                    output = input.Clone("Needed to enable Load In Background to make VRCSDK happy");
-                    var so = new SerializedObject(output);
+                    output = input.Clone(Tr("fixAudioService.enabledLoadInBackground"));
+                    using var so = new SerializedObject(output);
                     so.FindProperty("m_LoadInBackground").boolValue = true;
                     so.ApplyModifiedPropertiesWithoutUndo();
                 }

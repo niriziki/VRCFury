@@ -7,6 +7,7 @@ namespace VF {
      * so that clearing that folder clears the shaders along with the avatars using them.
      */
     internal static class SpsShaderCache {
-        public const string Dir = "Assets/ZZZ_GeneratedAssets/spsndmf-shaders/SPS";
+        public const string Root = "Assets/ZZZ_GeneratedAssets/spsndmf-shaders";
+        public const string Dir = Root + "/SPS";
     }
 }

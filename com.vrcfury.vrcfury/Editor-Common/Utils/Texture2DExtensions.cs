@@ -1,4 +1,5 @@
-﻿using System;
+﻿using static VF.Localization.VFLocale;
+using System;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -7,7 +8,7 @@ namespace VF.Utils {
     internal static class Texture2DExtensions {
         public static void ForceReadable(this Texture2D texture, bool on = true) {
             if (texture.isReadable == on) return;
-            var so = new SerializedObject(texture);
+            using var so = new SerializedObject(texture);
             var sp = so.FindProperty("m_IsReadable");
             sp.boolValue = on;
             so.ApplyModifiedPropertiesWithoutUndo();
@@ -40,49 +41,72 @@ namespace VF.Utils {
 
             if (!needsResized && !needsCompressed) return original;
             
-            var texture = original.Clone();
-            texture.ForceReadable();
+            Texture2D CloneReadable() {
+                var clone = original.Clone();
+                clone.ForceReadable();
+                return clone;
+            }
 
+            Texture2D output;
             if (needsResized) {
-                var renderTexture = RenderTexture.GetTemporary(outputWidth, outputHeight);
-                Graphics.Blit(texture, renderTexture);
-
-                var scaled = VrcfObjectFactory.CreateTexture2D(
+                // Cloning includes pending CPU pixel edits and keeps the existing path for streamed mips.
+                var resizeSource = original.isReadable || original.streamingMipmaps ? CloneReadable() : original;
+                output = VrcfObjectFactory.CreateTexture2D(
                     outputWidth,
                     outputHeight,
                     TextureFormat.RGBA32,
                     false,
                     false,
-                    copyWorkLogFrom: texture
+                    copyWorkLogFrom: resizeSource
                 );
-                scaled.name = texture.name;
-                scaled.filterMode = FilterMode.Bilinear;
-                scaled.wrapMode = TextureWrapMode.Clamp;
-                RenderTexture.active = renderTexture;
-                scaled.ReadPixels(new Rect(0, 0, outputWidth, outputHeight), 0, 0);
-                RenderTexture.active = null;
-                RenderTexture.ReleaseTemporary(renderTexture);
-                texture = scaled;
-                texture.WorkLog($"Resized from {original.width}x{original.height} to {outputWidth}x{outputHeight} to satisfy VRCSDK requirements");
-                needsCompressed = true;
+                output.name = resizeSource.name;
+                output.filterMode = FilterMode.Bilinear;
+                output.wrapMode = TextureWrapMode.Clamp;
+                output.ReadPixelsFrom(resizeSource, RenderTextureReadWrite.Default);
+                output.WorkLog(Tr(
+                    "texture2DExtensions.resizedFromXTo",
+                    original.width,
+                    original.height,
+                    outputWidth,
+                    outputHeight
+                ));
+            } else {
+                output = CloneReadable();
             }
 
-            if (needsCompressed) {
-                var compressedTypeTest = VrcfObjectFactory.CreateTexture2D(
-                    256,
-                    256,
-                    original.format,
-                    false,
-                    false,
-                    copyWorkLogFrom: original
-                );
-                compressedTypeTest.Compress(false);
-                var autoCompressFormat = compressedTypeTest.format;
-                EditorUtility.CompressTexture(texture, autoCompressFormat, TextureCompressionQuality.Best);
-                texture.WorkLog($"Compressed to satisfy VRCSDK requirements ({autoCompressFormat})");
-            }
+            var compressedTypeTest = VrcfObjectFactory.CreateTexture2D(
+                256,
+                256,
+                original.format,
+                false,
+                false,
+                copyWorkLogFrom: original
+            );
+            compressedTypeTest.Compress(false);
+            var autoCompressFormat = compressedTypeTest.format;
+            EditorUtility.CompressTexture(output, autoCompressFormat, TextureCompressionQuality.Best);
+            output.WorkLog(Tr("texture2DExtensions.compressedToSatisfyVrcsdk", autoCompressFormat));
 
-            return texture;
+            return output;
+        }
+
+        public static void ReadPixelsFrom(this Texture2D destination, Texture source, RenderTextureReadWrite readWrite) {
+            var previous = RenderTexture.active;
+            var temporary = RenderTexture.GetTemporary(
+                destination.width,
+                destination.height,
+                0,
+                RenderTextureFormat.Default,
+                readWrite
+            );
+            try {
+                Graphics.Blit(source, temporary);
+                RenderTexture.active = temporary;
+                destination.ReadPixels(new Rect(0, 0, destination.width, destination.height), 0, 0);
+            } finally {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(temporary);
+            }
         }
     }
 }

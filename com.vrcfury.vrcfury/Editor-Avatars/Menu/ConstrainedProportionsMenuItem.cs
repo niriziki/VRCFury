@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -81,27 +82,17 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, true);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.constrainedProportions, priority = MenuItems.constrainedProportionsPriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Without Constrained Proportions, it's easy to accidentally scale objects non-uniformly," +
-                    " introducing what is called 'Shear' in unity. This can make bones stretch different amounts depending on which" +
-                    " direction they are rotated. Are you sure you want to continue?",
-                    "Yes, stop enabling Constrained Proportions",
-                    "Cancel"
+                    Tr("constrainedProportionsMenuItem.warning"),
+                    Tr("constrainedProportionsMenuItem.withoutConstrainedProportionsIt"),
+                    Tr("constrainedProportionsMenuItem.yesStopEnablingConstrained"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.constrainedProportions, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.constrainedProportions, Get());
-            return true;
         }
     }
 }

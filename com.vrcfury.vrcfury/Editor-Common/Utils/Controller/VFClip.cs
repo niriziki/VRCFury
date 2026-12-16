@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -11,6 +12,7 @@ namespace VF.Utils.Controller {
     internal sealed class VFClip : VFMotion {
         private Dictionary<VFBinding, FloatOrObjectCurve> curves = new Dictionary<VFBinding, FloatOrObjectCurve>();
         private AnimationClip originalSourceClip;
+        private List<string> bindingChanges;
         private bool changedFromOriginalSourceClip;
         private bool originalSourceIsProxyClip;
         private float lengthInSeconds;
@@ -49,8 +51,7 @@ namespace VF.Utils.Controller {
             output.loopTime = settings.loopTime;
             output.additiveReferencePoseClip = VFMotion.Load(settings.additiveReferencePoseClip, context) as VFClip;
 
-            var path = AssetDatabase.GetAssetPath(raw);
-            if (string.IsNullOrEmpty(path)) {
+            if (!raw.IsSaved()) {
                 output.changedFromOriginalSourceClip = true;
             } else if (raw.name.StartsWith("proxy_")) {
                 output.originalSourceIsProxyClip = true;
@@ -75,12 +76,18 @@ namespace VF.Utils.Controller {
                     continue;
                 }
                 if (VFBinding.IsAnimatorBinding(rawBinding)) {
-                    output.curves[VFBinding.MakeAnimatorBinding(rawBinding.propertyName)] = curve;
+                    output.curves[context.GetAnimatorBinding(rawBinding.propertyName)] = curve;
                     continue;
                 }
                 var resolvedObject = VFResolvedObject.Load(rawBinding.path, context, rawBinding.type);
                 if (!resolvedObject.HasValue) {
                     output.changedFromOriginalSourceClip = true;
+                    output.RecordBindingChange(Tr(
+                        "vfClip.droppedWhileRewritingIts",
+                        rawBinding.path,
+                        rawBinding.type.Name,
+                        rawBinding.propertyName
+                    ));
                     continue;
                 }
                 var binding = VFBinding.From(resolvedObject.Value, rawBinding);
@@ -112,8 +119,11 @@ namespace VF.Utils.Controller {
                 return existing;
             }
             var saveBindingRoot = context.BindingRoot;
+            if (context.ReportBindingChange != null && bindingChanges != null) {
+                foreach (var change in bindingChanges) context.ReportBindingChange(this, change);
+            }
             if (context.ReuseSourceAssets) {
-                var reuseSource = GetUseOriginalUserClip(saveBindingRoot);
+                var reuseSource = GetUseOriginalUserClip(saveBindingRoot, context.BindingPaths);
                 if (reuseSource != null) {
                     context.Motions[this] = reuseSource;
                     var savedAdditiveReferencePoseClip = additiveReferencePoseClip?.Save(context) as AnimationClip;
@@ -126,26 +136,49 @@ namespace VF.Utils.Controller {
                 ? originalSourceClip.Clone()
                 : VrcfObjectFactory.Create<AnimationClip>();
             context.Motions[this] = clip;
-            var savableCurves = curves
-                .Where(pair => !pair.Key.ShouldDropOnSave(saveBindingRoot))
-                .ToArray();
+            var savableCurves = new List<(EditorCurveBinding binding, FloatOrObjectCurve curve)>(curves.Count);
+            var keyCount = 0L;
+            foreach (var (binding, curve) in curves) {
+                var rawBinding = binding.ToEditorCurveBindingForSave(saveBindingRoot, context.BindingPaths);
+                if (!rawBinding.HasValue) {
+                    context.ReportBindingChange?.Invoke(
+                        this,
+                        Tr("vfClip.droppedBecauseItsTarget", DescribeSourceBinding(binding))
+                    );
+                    continue;
+                }
+                if (context.ReportBindingChange != null && originalSourceClip != null && !binding.IsAnimatorBinding()
+                    && rawBinding.Value.path != binding.GetStoredPath()) {
+                    context.ReportBindingChange(
+                        this,
+                        Tr(
+                            "vfClip.retargetedTo",
+                            DescribeSourceBinding(binding),
+                            rawBinding.Value.path
+                        )
+                    );
+                }
+                savableCurves.Add((rawBinding.Value, curve));
+                keyCount += curve.IsFloat ? curve.FloatCurve.length : curve.ObjectCurve.Length;
+            }
             clip.name = clipName ?? clip.name;
-            clip.frameRate = frameRate;
             if (clip.events.Length > 0) {
                 AnimationUtility.SetAnimationEvents(clip, new AnimationEvent[] { });
             }
 
-            ClearRawCurves(clip);
+            // Set the frame rate with no curves present to avoid rebuilding Unity's humanoid animation data.
+            if (originalSourceClip != null) clip.ClearCurves();
+            if (clip.frameRate != frameRate) clip.frameRate = frameRate;
 
             var curveLength = savableCurves
-                .Select(c => c.Value.lengthInSeconds)
+                .Select(c => c.curve.lengthInSeconds)
                 .DefaultIfEmpty(0)
                 .Max();
             var addLengthBinding = lengthInSeconds > curveLength;
 #if UNITY_2018_1_OR_NEWER
             var floatCurves = savableCurves
-                .Where(pair => pair.Value.IsFloat)
-                .Select(pair => (pair.Key.ToEditorCurveBinding(saveBindingRoot), pair.Value.FloatCurve))
+                .Where(pair => pair.curve.IsFloat)
+                .Select(pair => (pair.binding, pair.curve.FloatCurve))
                 .ToList();
             if (addLengthBinding) {
                 floatCurves.Add((
@@ -160,8 +193,8 @@ namespace VF.Utils.Controller {
                 );
             }
             var objectCurves = savableCurves
-                .Where(pair => !pair.Value.IsFloat)
-                .Select(pair => (pair.Key.ToEditorCurveBinding(saveBindingRoot), pair.Value.ObjectCurve))
+                .Where(pair => !pair.curve.IsFloat)
+                .Select(pair => (pair.binding, pair.curve.ObjectCurve))
                 .ToList();
             foreach (var (_, curve) in objectCurves) {
                 foreach (var keyframe in curve) {
@@ -177,9 +210,7 @@ namespace VF.Utils.Controller {
                 );
             }
 #else
-            foreach (var pair in savableCurves) {
-                var b = pair.Key.ToEditorCurveBinding(saveBindingRoot);
-                var c = pair.Value;
+            foreach (var (b, c) in savableCurves) {
                 if (c.IsFloat) {
                     AnimationUtility.SetEditorCurve(clip, b, c.FloatCurve);
                 } else {
@@ -195,27 +226,35 @@ namespace VF.Utils.Controller {
             }
 #endif
 
-            PreserveNonStandardEulerOrders(clip, saveBindingRoot);
+            PreserveNonStandardEulerOrders(clip, saveBindingRoot, context.BindingPaths);
 
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = loopTime;
             settings.additiveReferencePoseClip = additiveReferencePoseClip?.Save(context) as AnimationClip;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
 
-            context.AddNewAsset(clip);
+            context.AddNewClip(clip, keyCount);
             context.Motions[this] = clip;
             return clip;
         }
 
         internal override VFMotion Clone(VFCloneContext context = null) {
+            return CloneWithCurves(context, curve => curve.Clone());
+        }
+
+        private VFMotion CloneWithCurves(
+            VFCloneContext context,
+            Func<FloatOrObjectCurve, FloatOrObjectCurve> copyCurve
+        ) {
             if (context == null) context = new VFCloneContext();
             if (context.Motions.TryGetValue(this, out var existing)) {
                 return existing;
             }
             var clone = new VFClip(sourceRaw as AnimationClip);
             context.Motions[this] = clone;
-            clone.curves = curves.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            clone.curves = curves.ToDictionary(pair => pair.Key, pair => copyCurve(pair.Value));
             clone.originalSourceClip = originalSourceClip;
+            if (bindingChanges != null) clone.bindingChanges = new List<string>(bindingChanges);
             clone.changedFromOriginalSourceClip = changedFromOriginalSourceClip;
             clone.originalSourceIsProxyClip = originalSourceIsProxyClip;
             clone.lengthInSeconds = lengthInSeconds;
@@ -227,13 +266,27 @@ namespace VF.Utils.Controller {
         }
 
         internal override void Rewrite(AnimationRewriter rewriter) {
-            var beforeCurves = curves.ToArray();
+            var beforeCurves = rewriter.Matches == null
+                ? curves.ToArray()
+                : curves.Where(pair => rewriter.Matches(pair.Key)).ToArray();
+            if (beforeCurves.Length == 0) return;
             var changes = new List<(VFBinding, FloatOrObjectCurve)>();
             foreach (var (binding, curve) in beforeCurves) {
-                var (newBinding, newCurve, curveUpdated) = rewriter.RewriteOneForLoaded(binding, curve);
+                var (newBinding, newCurve, curveUpdated) = rewriter.RewriteMatchedCurve(binding, curve);
                 if (newCurve == null) {
+                    if (originalSourceClip != null) RecordBindingChange(Tr("vfClip.droppedDuringAnAnimation", DescribeSourceBinding(binding)));
                     changes.Add((binding, null));
                 } else if (binding != newBinding) {
+                    if (originalSourceClip != null && (binding.type != newBinding.type || binding.propertyName != newBinding.propertyName)) {
+                        RecordBindingChange(
+                            Tr(
+                                "vfClip.rewroteTo",
+                                DescribeSourceBinding(binding),
+                                newBinding.type?.Name,
+                                newBinding.propertyName
+                            )
+                        );
+                    }
                     changes.Add((binding, null));
                     changes.Add((newBinding, newCurve));
                 } else if (curve != newCurve || curveUpdated) {
@@ -242,6 +295,11 @@ namespace VF.Utils.Controller {
             }
             SetCurves(changes);
         }
+
+        private void RecordBindingChange(string change) => (bindingChanges ??= new List<string>()).Add(change);
+
+        private static string DescribeSourceBinding(VFBinding binding) =>
+            $"'{binding.GetStoredPath()}' / {binding.type?.Name}.{binding.propertyName}";
 
         internal string name {
             get => clipName;
@@ -252,21 +310,47 @@ namespace VF.Utils.Controller {
             }
         }
 
-        internal AnimationClip GetUseOriginalUserClip(VFGameObject bindingRoot) {
+        internal AnimationClip GetUseOriginalUserClip(
+            VFGameObject bindingRoot,
+            Dictionary<VFGameObject, string> cachedPaths = null
+        ) {
             if (bindingRoot == null) throw new ArgumentNullException(nameof(bindingRoot));
             if (changedFromOriginalSourceClip || originalSourceClip == null) {
                 return null;
             }
             foreach (var binding in curves.Keys) {
-                if (binding.GetPath(bindingRoot) != binding.GetStoredPath()) {
+                if (binding.GetPath(bindingRoot, cachedPaths) != binding.GetStoredPath()) {
                     return null;
                 }
             }
             return originalSourceClip;
         }
 
-        internal VFBinding[] GetAllBindings() {
-            return curves.Keys.ToArray();
+        internal IReadOnlyCollection<VFBinding> GetAllBindings() => curves.Keys;
+
+        internal IEnumerable<(VFBinding binding, bool isFloat)> GetBindingTypes() {
+            return curves.Select(pair => (pair.Key, pair.Value.IsFloat));
+        }
+
+        internal bool SharesBindingWith(VFClip other) {
+            return curves.Count <= other.curves.Count
+                ? curves.Keys.Any(other.curves.ContainsKey)
+                : other.curves.Keys.Any(curves.ContainsKey);
+        }
+
+        internal void RemoveBindings(Func<VFBinding, bool> remove) {
+            List<VFBinding> matches = null;
+            foreach (var binding in curves.Keys) {
+                if (remove(binding)) (matches ??= new List<VFBinding>()).Add(binding);
+            }
+            if (matches == null) return;
+            foreach (var binding in matches) {
+                if (originalSourceClip != null && !binding.IsAnimatorBinding()) {
+                    RecordBindingChange(Tr("vfClip.droppedDuringBindingCleanup", DescribeSourceBinding(binding)));
+                }
+                curves.Remove(binding);
+            }
+            changedFromOriginalSourceClip = true;
         }
 
         internal (VFBinding, FloatOrObjectCurve)[] GetAllCurves(Func<VFBinding, bool> filter = null) {
@@ -276,16 +360,30 @@ namespace VF.Utils.Controller {
                 .ToArray();
         }
 
-        internal (VFBinding, AnimationCurve)[] GetFloatCurves() {
+        internal IEnumerable<(VFBinding binding, FloatOrObject value)> GetLastValues() {
+            return curves.Select(pair => (pair.Key, pair.Value.GetLast()));
+        }
+
+        internal (VFBinding, AnimationCurve)[] GetFloatCurves(Func<VFBinding, bool> filter = null) {
             return curves
-                .Where(pair => pair.Value.IsFloat)
+                .Where(pair => pair.Value.IsFloat && (filter == null || filter(pair.Key)))
                 .Select(pair => (pair.Key, pair.Value.FloatCurve))
                 .ToArray();
         }
 
-        internal override VFBinding[] GetFloatBindings() {
+        internal override VFBinding[] GetFloatBindings() => GetFloatBindings(null);
+
+        internal IEnumerable<string> GetAnimatedParameters() {
+            foreach (var pair in curves) {
+                if (pair.Value.IsFloat && pair.Key.GetPropType() == EditorCurveBindingType.Aap) {
+                    yield return pair.Key.propertyName;
+                }
+            }
+        }
+
+        internal VFBinding[] GetFloatBindings(Func<VFBinding, bool> filter) {
             return curves
-                .Where(pair => pair.Value.IsFloat)
+                .Where(pair => pair.Value.IsFloat && (filter == null || filter(pair.Key)))
                 .Select(pair => pair.Key)
                 .ToArray();
         }
@@ -412,8 +510,9 @@ namespace VF.Utils.Controller {
                 }
             }
 
-            if (!times.Contains(0)) return false;
-            return times.Count == 2;
+            // A two-page flipbook holds its second key until the clip ends. Blending
+            // the endpoints would lose the page switch in the middle of the clip.
+            return times.Count == 2 && times.Contains(0) && times.Contains(GetLengthInSeconds());
         }
 
         internal override VFClip FlattenToClip(VFMotionFlattenMode mode) {
@@ -436,21 +535,17 @@ namespace VF.Utils.Controller {
 
         internal override VFMotion EvaluateMotion(float fraction) {
             var timeSeconds = fraction * GetLengthInSeconds();
-            var output = Clone() as VFClip;
-            output.name = $"{name} (sampled at {timeSeconds}s)";
-            output.Rewrite(AnimationRewriter.RewriteCurve((binding, curve) => {
+            var output = (VFClip)CloneWithCurves(null, curve => {
                 if (curve.IsFloat) {
-                    return (binding, (FloatOrObjectCurve)curve.FloatCurve.Evaluate(timeSeconds), true);
+                    return curve.FloatCurve.Evaluate(timeSeconds);
                 }
-                var val = curve.ObjectCurve.Length > 0 ? curve.ObjectCurve[0].value : null;
-                foreach (var key in curve.ObjectCurve.Reverse()) {
-                    if (timeSeconds >= key.time) {
-                        val = key.value;
-                        break;
-                    }
+                var keys = curve.ObjectCurve;
+                for (var i = keys.Length - 1; i >= 0; i--) {
+                    if (timeSeconds >= keys[i].time) return keys[i].value;
                 }
-                return (binding, (FloatOrObjectCurve)val, true);
-            }));
+                return keys.Length > 0 ? keys[0].value : null;
+            });
+            output.name = $"{name} (sampled at {timeSeconds}s)";
             output.lengthInSeconds = 0;
             return output;
         }
@@ -505,6 +600,10 @@ namespace VF.Utils.Controller {
             return curve.Clone();
         }
 
+        internal bool HasCurve(VFBinding binding, bool isFloat) {
+            return curves.TryGetValue(binding, out var curve) && curve != null && curve.IsFloat == isFloat;
+        }
+
         internal ObjectReferenceKeyframe[] GetObjectCurve(VFBinding binding) {
             if (curves.TryGetValue(binding, out var curve) && !curve.IsFloat) {
                 return curve.ObjectCurve.ToArray();
@@ -536,8 +635,14 @@ namespace VF.Utils.Controller {
             changedFromOriginalSourceClip = true;
         }
 
-        private void PreserveNonStandardEulerOrders(AnimationClip clip, VFGameObject bindingRoot) {
+        private void PreserveNonStandardEulerOrders(
+            AnimationClip clip,
+            VFGameObject bindingRoot,
+            Dictionary<VFGameObject, string> cachedPaths
+        ) {
             if (originalSourceClip == null) return;
+            // Rotation order only affects transform curves.
+            if (!curves.Keys.Any(binding => typeof(Transform).IsAssignableFrom(binding.type))) return;
 
             var nonStandardEulerOrders = new Dictionary<string, int>();
             var finalizedPathsByStoredPath = curves.Keys
@@ -545,91 +650,106 @@ namespace VF.Utils.Controller {
                 .ToDictionary(
                     group => group.Key,
                     group => group
-                        .Select(binding => binding.GetPath(bindingRoot))
+                        .Select(binding => binding.GetPath(bindingRoot, cachedPaths))
                         .Distinct()
                         .ToArray()
                 );
-            using (var so = new SerializedObject(originalSourceClip)) {
-                so.Update();
-                void ProcessArray(string arrayPath) {
-                    var array = so.FindProperty(arrayPath);
-                    var length = array?.arraySize ?? 0;
-                    if (length == 0) return;
-                    var element = array.GetArrayElementAtIndex(0);
-                    for (var i = 0; i < length; i++, element.Next(false)) {
-                        var rotationOrderProp = element.FindPropertyRelative("curve.m_RotationOrder");
-                        if (rotationOrderProp == null || rotationOrderProp.propertyType != SerializedPropertyType.Integer) continue;
-                        var rotationOrder = rotationOrderProp.intValue;
-                        if (rotationOrder == 4) continue;
-                        var pathProp = element.FindPropertyRelative("path");
-                        if (pathProp == null || pathProp.propertyType != SerializedPropertyType.String) continue;
-                        var storedPath = pathProp.stringValue;
-                        if (!finalizedPathsByStoredPath.TryGetValue(storedPath, out var finalizedPaths)) {
-                            finalizedPaths = new[] { storedPath };
-                        }
-                        foreach (var finalizedPath in finalizedPaths) {
-                            nonStandardEulerOrders[finalizedPath] = rotationOrder;
-                        }
-                    }
+            VisitEulerOrders(originalSourceClip, (path, order) => {
+                if (finalizedPathsByStoredPath.TryGetValue(path, out var paths)) {
+                    foreach (var finalPath in paths) nonStandardEulerOrders[finalPath] = order;
+                } else {
+                    nonStandardEulerOrders[path] = order;
                 }
-                ProcessArray("m_EulerCurves");
-                ProcessArray("m_EditorCurves");
-                ProcessArray("m_EulerEditorCurves");
+                return order;
+            }, onlyNonStandard: true);
+            if (nonStandardEulerOrders.Count > 0) {
+                VisitEulerOrders(clip, (path, order) =>
+                    nonStandardEulerOrders.TryGetValue(path, out var replacement) ? replacement : order);
             }
-            if (!nonStandardEulerOrders.Any()) return;
+        }
 
-            using (var so = new SerializedObject(clip)) {
-                so.Update();
-                var changedOne = false;
-                void ProcessArray(string arrayPath) {
-                    var array = so.FindProperty(arrayPath);
-                    var length = array?.arraySize ?? 0;
-                    if (length == 0) return;
-                    var element = array.GetArrayElementAtIndex(0);
-                    for (var i = 0; i < length; i++, element.Next(false)) {
-                        var pathProp = element.FindPropertyRelative("path");
-                        if (pathProp == null || pathProp.propertyType != SerializedPropertyType.String) continue;
-                        var path = pathProp.stringValue;
-                        if (!nonStandardEulerOrders.TryGetValue(path, out var rotationOrder)) continue;
-                        var rotationOrderProp = element.FindPropertyRelative("curve.m_RotationOrder");
-                        if (rotationOrderProp == null || rotationOrderProp.propertyType != SerializedPropertyType.Integer) continue;
-                        rotationOrderProp.intValue = rotationOrder;
-                        changedOne = true;
+        // These describe Unity's native array element types. They contain no data from the clip.
+        private static readonly Dictionary<string, EulerElementLayout> EulerLayouts = new();
+
+        /** Unity stores rotation order alongside the keys in both runtime and editor curve arrays. */
+        private static void VisitEulerOrders(AnimationClip clip, Func<string, int, int> visit, bool onlyNonStandard = false) {
+            using var serialized = new SerializedObject(clip);
+            foreach (var name in new[] { "m_EulerCurves", "m_EditorCurves", "m_EulerEditorCurves" }) {
+                using var array = serialized.FindProperty(name);
+                var count = array?.arraySize ?? 0;
+                if (count == 0) continue;
+                using var first = array.GetArrayElementAtIndex(0);
+                if (!EulerLayouts.TryGetValue(name, out var layout)) {
+                    EulerLayouts[name] = layout = new EulerElementLayout(first);
+                }
+                if (!layout.IsValid) continue;
+
+                // Finish reading paths before editing. Native property lookups get very slow
+                // while Unity tracks changes to a large array.
+                int?[] changes = null;
+                using var reader = first.Copy();
+                for (var i = 0; i < count; i++) {
+                    var (path, order) = layout.Read(reader, onlyNonStandard);
+                    if (onlyNonStandard && order == 4) continue;
+                    var replacement = visit(path, order);
+                    if (replacement == order) continue;
+                    changes ??= new int?[count];
+                    changes[i] = replacement;
+                }
+                if (changes == null) continue;
+                foreach (var change in changes) {
+                    if (change.HasValue) layout.Write(first, change.Value);
+                    else first.Next(false);
+                }
+            }
+            if (serialized.hasModifiedProperties) serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /**
+         * Each array has a fixed element type. Find its path and rotation order once, then
+         * walk the same fields in each element. Skip the variable-length keyframe array.
+         */
+        private sealed class EulerElementLayout {
+            private readonly List<bool> steps = new();
+            private readonly int pathStep = -1;
+            private readonly int orderStep = -1;
+            public bool IsValid => pathStep >= 0 && orderStep >= 0;
+
+            public EulerElementLayout(SerializedProperty element) {
+                using var p = element.Copy();
+                var root = p.depth;
+                var enter = true;
+                while (true) {
+                    steps.Add(enter);
+                    if (!p.Next(enter) || p.depth <= root) return;
+                    var depth = p.depth - root;
+                    enter = depth == 1 && p.name == "curve";
+                    if (depth == 1 && p.name == "path" && p.propertyType == SerializedPropertyType.String) {
+                        pathStep = steps.Count - 1;
+                    } else if (depth == 2 && p.name == "m_RotationOrder" && p.propertyType == SerializedPropertyType.Integer) {
+                        orderStep = steps.Count - 1;
                     }
                 }
-                ProcessArray("m_EulerCurves");
-                ProcessArray("m_EditorCurves");
-                ProcessArray("m_EulerEditorCurves");
-                if (changedOne) {
-                    so.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            public (string path, int order) Read(SerializedProperty p, bool onlyNonStandard) {
+                string path = null;
+                var order = 0;
+                for (var i = 0; i < steps.Count; i++) {
+                    p.Next(steps[i]);
+                    if (i == pathStep && (!onlyNonStandard || order != 4)) path = p.stringValue;
+                    else if (i == orderStep) order = p.intValue;
+                }
+                return (path, order);
+            }
+
+            public void Write(SerializedProperty p, int order) {
+                for (var i = 0; i < steps.Count; i++) {
+                    p.Next(steps[i]);
+                    if (i == orderStep) p.intValue = order;
                 }
             }
         }
 
-        private static void ClearRawCurves(AnimationClip clip) {
-            var floatBindings = AnimationUtility.GetCurveBindings(clip);
-            var objectBindings = AnimationUtility.GetObjectReferenceCurveBindings(clip);
-#if UNITY_2018_1_OR_NEWER
-            if (floatBindings.Any()) {
-                AnimationUtility.SetEditorCurves(clip,
-                    floatBindings,
-                    floatBindings.Select(_ => (AnimationCurve)null).ToArray()
-                );
-            }
-            if (objectBindings.Any()) {
-                AnimationUtility.SetObjectReferenceCurves(clip,
-                    objectBindings,
-                    objectBindings.Select(_ => (ObjectReferenceKeyframe[])null).ToArray()
-                );
-            }
-#else
-            foreach (var b in floatBindings) {
-                AnimationUtility.SetEditorCurve(clip, b, null);
-            }
-            foreach (var b in objectBindings) {
-                AnimationUtility.SetObjectReferenceCurve(clip, b, null);
-            }
-#endif
-        }
     }
 }

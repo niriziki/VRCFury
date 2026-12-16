@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -127,7 +128,7 @@ namespace VF.Utils.Controller {
 
         public int GetLayerId() {
             if (!TryGetLayerId(out var id)) {
-                throw new Exception("Layer not found in controller. It may have been accessed after it was removed.");
+                throw new Exception(Tr("vfLayer.layerNotFoundIn"));
             }
             return id;
         }
@@ -141,7 +142,7 @@ namespace VF.Utils.Controller {
         public string name { get; set; }
         public bool iKPass { get; set; }
         public bool syncedLayerAffectsTiming { get; set; }
-        public string prettyName => $"Controller `{controller.name}` Layer `{name}`";
+        public string prettyName => Tr("vfLayer.controllerLayer", controller.name, name);
         public AnimatorLayerBlendingMode blendingMode { get; set; }
 
         public VFMask mask {
@@ -275,30 +276,26 @@ namespace VF.Utils.Controller {
             Func<AnimatorCondition, AnimatorConditionExtensions.Rewritten> action
         ) {
             var conditions = transition.conditions ?? Array.Empty<AnimatorCondition>();
-            var updated = false;
-            var andOr = conditions.SelectMany(condition => {
-                var rewritten = action(condition);
-                if (rewritten.andOr.Length != 1 || rewritten.andOr[0].Length != 1 || !rewritten.andOr[0][0].Equals(condition)) {
-                    updated = true;
+            var rewritten = conditions;
+            List<AnimatorCondition[]> groups = null;
+            for (var i = 0; i < conditions.Length; i++) {
+                var result = action(conditions[i]);
+                if (groups == null && result.TryGetSingle(out var single)) {
+                    if (result.IsUnchanged(conditions[i])) continue;
+                    if (rewritten == conditions) rewritten = (AnimatorCondition[])conditions.Clone();
+                    rewritten[i] = single;
+                    continue;
                 }
-                return rewritten.andOr;
-            }).ToArray();
-
-            if (!updated) {
-                return transition;
+                if (groups == null) {
+                    groups = new List<AnimatorCondition[]>(conditions.Length);
+                    for (var j = 0; j < i; j++) groups.Add(new[] { rewritten[j] });
+                }
+                result.AddTo(groups);
             }
+            if (groups == null) return rewritten == conditions ? transition : transition.WithConditions(rewritten);
 
-            return andOr.CrossProduct()
-                .Select(and => {
-                    var clone = transition.Clone(
-                        new Dictionary<VFState, VFState>(),
-                        new Dictionary<VFStateMachine, VFStateMachine>()
-                    );
-                    clone.conditions = and.ToArray();
-                    if (clone.destinationState == null) clone.destinationState = transition.destinationState;
-                    if (clone.destinationStateMachine == null) clone.destinationStateMachine = transition.destinationStateMachine;
-                    return clone;
-                })
+            return groups.CrossProduct()
+                .Select(and => transition.WithConditions(and.ToArray()))
                 .ToArray();
         }
 

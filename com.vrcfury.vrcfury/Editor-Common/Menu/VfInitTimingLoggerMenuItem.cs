@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,17 +11,8 @@ namespace VF.Menu {
         private const string EditorPref = "com.vrcfury.logVfInitTimings";
         private static readonly List<(string name, double milliseconds)> Timings = new();
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.logVfInitTimings, priority = MenuItems.logVfInitTimingsPriority)]
-        private static void Click() {
+        internal static void Click() {
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.logVfInitTimings, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.logVfInitTimings, Get());
-            return true;
         }
 
         public static bool Get() {
@@ -51,9 +43,9 @@ namespace VF.Menu {
             AssemblyReloadEvents.beforeAssemblyReload -= Flush;
             var report = string.Join("\n", Timings
                 .OrderByDescending(timing => timing.milliseconds)
-                .Select(timing => $"{timing.milliseconds:F1} ms  {timing.name}"));
+                .Select(timing => Tr("vfInitTimingLoggerMenuItem.ms", timing.milliseconds, timing.name)));
             Timings.Clear();
-            VFLog.Info("Timings:\n" + report);
+            VFLog.Info(Tr("vfInitTimingLoggerMenuItem.timings", report));
         }
     }
 }

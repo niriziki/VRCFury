@@ -1,35 +1,39 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
+using System;
 using VF.Utils;
 
 namespace VF.Menu {
     internal static class DebugCopyMenuItem {
         private const string Key = "com.vrcfury.createDebugCopy";
+        private static bool forceEnabled;
+        internal static bool IsEnabled => SessionState.GetBool(Key, false);
 
         public static bool Get() {
-            return SessionState.GetBool(Key, false);
+            return forceEnabled || IsEnabled;
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.debugCopy, priority = MenuItems.debugCopyPriority)]
-        private static void Click() {
-            if (!Get()) {
+        public static T WithDebugCopies<T>(Func<T> build) {
+            var previous = forceEnabled;
+            forceEnabled = true;
+            try {
+                return build();
+            } finally {
+                forceEnabled = previous;
+            }
+        }
+
+        internal static void Click() {
+            if (!IsEnabled) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Enabling this option will cause VRCFury to create a backup of your avatar's controllers immediately before and after it runs during each build." +
-                    " This can really slow down your build, so only enable this if needed by VRCFury support.\n\n" +
-                    "Are you sure you want to continue?",
-                    "Create extra copies of controllers during build",
-                    "Cancel"
+                    Tr("debugCopyMenuItem.warning"),
+                    Tr("debugCopyMenuItem.enablingThisOptionBacks"),
+                    Tr("debugCopyMenuItem.createExtraDebugCopies"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
-            SessionState.SetBool(Key, !Get());
-        }
-
-        [MenuItem(MenuItems.debugCopy, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.debugCopy, Get());
-            return true;
+            SessionState.SetBool(Key, !IsEnabled);
         }
     }
 }

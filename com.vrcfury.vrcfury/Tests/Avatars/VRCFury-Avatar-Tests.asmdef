@@ -7,6 +7,7 @@
         "VRCFury",
         "VRCFury-Editor-Common",
         "VRCFury-Editor-Avatars",
+        "VRCFury-Tests",
         "VRCFury-Runtime-SpsNdmf",
         "nadena.dev.modular-avatar.core",
         "nadena.dev.ndmf",
@@ -44,6 +45,11 @@
             "name": "nadena.dev.modular-avatar",
             "expression": "1.17.0-beta.1",
             "define": "MA_HAS_RAYCAST_PHYSBONE_PARAMS"
+        },
+        {
+            "name": "com.vrchat.avatars",
+            "expression": "3.11.0-beta.3",
+            "define": "VRCSDK_HAS_FIXED_DESTROYED_AVATAR_SELECTOR_ENTRIES"
         },
         {
             "name": "com.vrchat.avatars",
@@ -94,6 +100,11 @@
             "name": "com.vrchat.avatars",
             "expression": "",
             "define": "VRCF_AVATARS"
+        },
+        {
+            "name": "lyuma.av3emulator",
+            "expression": "3.5.0",
+            "define": "AV3EMU_HAS_ADVANCED_CONTACTS"
         }
     ],
     "noEngineReferences": false

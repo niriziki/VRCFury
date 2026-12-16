@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 #if VRCSDK_HAS_FACE_TRACKING
 using System;
 using System.Collections.Generic;
@@ -18,6 +19,7 @@ namespace VF.Service {
     internal class FaceTrackingService {
         [VFAutowired] private readonly VRCAvatarDescriptor avatar;
         [VFAutowired] private readonly ControllersService controllers;
+        [VFAutowired] private readonly WorkLogService workLog;
 
         internal readonly struct FtBlendshapeRef : IEquatable<FtBlendshapeRef> {
             public readonly SkinnedMeshRenderer skin;
@@ -62,14 +64,20 @@ namespace VF.Service {
         private readonly List<(FtBehavior settings, FtBlendshapeMapping targets)> behaviors = new List<(FtBehavior, FtBlendshapeMapping)>();
         private readonly List<(FtBlendshapeRef source, FtBlendshapeRef target)> links = new List<(FtBlendshapeRef, FtBlendshapeRef)>();
         private readonly List<SkinnedMeshRenderer> meshes = new List<SkinnedMeshRenderer>();
-        private readonly Dictionary<SkinnedMeshRenderer, string> meshOwners = new();
+        private readonly Dictionary<SkinnedMeshRenderer, string> meshOwnerKeys = new();
         private bool captured;
         private (VRCAvatarDescriptor.VisemeDampenMode mode, float amount)? visemeDampening;
+        private bool disableEyeBoneRotation;
 
-        public void ConfigureVisemeDampening(IEnumerable<SkinnedMeshRenderer> skins,
-            VRCAvatarDescriptor.VisemeDampenMode mode, float amount) {
-            if (visemeDampening != null || !skins.Any(skin => skin != null && skin.transform.parent == avatar.transform)) return;
-            visemeDampening = (mode, Mathf.Clamp01(amount));
+        public void ConfigureRootSettings(
+            IEnumerable<SkinnedMeshRenderer> skins,
+            VRCAvatarDescriptor.VisemeDampenMode mode,
+            float amount,
+            bool disableEyeBoneRotation
+        ) {
+            if (!skins.Any(skin => skin != null && skin.transform.parent == avatar.transform)) return;
+            visemeDampening ??= (mode, Mathf.Clamp01(amount));
+            this.disableEyeBoneRotation |= disableEyeBoneRotation;
         }
 
         private static string NameAt(string[] names, int index) => names != null && index < names.Length ? names[index] ?? "" : "";
@@ -103,7 +111,7 @@ namespace VF.Service {
             captured = true;
             var nativeMeshes = (avatar.faceTrackingMeshes ?? Enumerable.Empty<SkinnedMeshRenderer>())
                 .Where(skin => skin != null).Distinct().ToArray();
-            foreach (var skin in nativeMeshes) meshOwners[skin] = "on the avatar descriptor";
+            foreach (var skin in nativeMeshes) meshOwnerKeys[skin] = "faceTrackingService.meshOwnerAvatarDescriptor";
             NormalizeDescriptor();
             if (!avatar.enableFaceTracking) return;
             meshes.AddRange(nativeMeshes);
@@ -136,7 +144,7 @@ namespace VF.Service {
 
         public void EnsureVisemesEnabled() {
             if (avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.JawFlapBone)
-                throw new VRCFBuilderException("Cannot enable Face Tracking visemes while the avatar uses bone-based jaw flap. Convert its lip sync to blendshapes first.");
+                throw new VRCFBuilderException(Tr("faceTrackingService.cannotEnableFaceTracking2"));
             var (visemeMesh, visemeNames) = FaceTrackingUtils.GetLegacyVisemes(avatar);
             var jawMesh = avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.JawFlapBlendShape ? avatar.VisemeSkinnedMesh : null;
             EnsureEnabled();
@@ -159,7 +167,7 @@ namespace VF.Service {
 
         public void EnsureEyelidsEnabled() {
             if (avatar.enableEyeLook && avatar.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Bones)
-                throw new VRCFBuilderException("Cannot enable Face Tracking eyelids while the avatar uses bone-based eyelids. Convert its eyelids to blendshapes first.");
+                throw new VRCFBuilderException(Tr("faceTrackingService.cannotEnableFaceTracking"));
             var (mesh, names) = FaceTrackingUtils.GetLegacyEyelids(avatar);
             EnsureEnabled();
             if (avatar.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
@@ -250,12 +258,15 @@ namespace VF.Service {
         public void RegisterFullControllerMeshes(SkinnedMeshRenderer[] skins) {
             CaptureInitialState();
             foreach (var skin in skins) {
-                if (skin == null) throw new VRCFBuilderException("Full Controller Face Tracking mesh is missing or unset.");
-                if (meshOwners.TryGetValue(skin, out var owner))
-                    throw new VRCFBuilderException($"Face Tracking mesh '{skin.owner().GetDebugPath()}' is already configured {owner}. " +
-                        "Each mesh may only be configured on the avatar descriptor or in one Full Controller.");
+                if (skin == null) throw new VRCFBuilderException(Tr("faceTrackingService.fullControllerFaceTracking"));
+                if (meshOwnerKeys.TryGetValue(skin, out var ownerKey))
+                    throw new VRCFBuilderException(Tr(
+                        "faceTrackingService.faceTrackingMeshIs",
+                        skin.owner().GetDebugPath(),
+                        Tr(ownerKey)
+                    ));
             }
-            foreach (var skin in skins) meshOwners[skin] = "in another Full Controller";
+            foreach (var skin in skins) meshOwnerKeys[skin] = "faceTrackingService.meshOwnerFullController";
         }
 
         public PendingFtBlendshapeSet RegisterImportedSet(FtSet settings, SkinnedMeshRenderer[] skins) {
@@ -278,7 +289,10 @@ namespace VF.Service {
         public void RegisterImportedBehavior(FtBehavior settings, SkinnedMeshRenderer[] skins) {
             if (settings.combineMode != VRCAvatarDescriptor.ParameterBehaviorCombineMode.Custom
                 && (settings.inputTrackingKeyNames?.Length ?? 0) > FaceTrackingUtils.MaxParameterBehaviorInputs)
-                throw new VRCFBuilderException($"Face Tracking parameter behaviors support at most {FaceTrackingUtils.MaxParameterBehaviorInputs} inputs.");
+                throw new VRCFBuilderException(Tr(
+                    "faceTrackingService.faceTrackingParameterBehaviors",
+                    FaceTrackingUtils.MaxParameterBehaviorInputs
+                ));
             EnsureEnabled();
             if (FaceTrackingUtils.UsesHardwareInputs(settings)) avatar.useAllTrackingKeys = true;
             if (FaceTrackingUtils.UsesVisemeInputs(settings)) EnsureVisemesEnabled();
@@ -305,10 +319,21 @@ namespace VF.Service {
         }
 
         // All features and ordinary link animation copies have finished using original shape names.
-        [FeatureBuilderAction(FeatureOrder.BlendShapeLinkFixAnimations, 1)]
+        [FeatureBuilderAction(FeatureOrder.FinalizeFaceTracking)]
         public void Apply() {
             var plan = CreatePlan();
-            if (plan != null) ApplyPlan(plan);
+            if (disableEyeBoneRotation && avatar.enableEyeLook) {
+                avatar.customEyeLookSettings.eyeGazeMode = VRCAvatarDescriptor.CustomEyeLookSettings.EyeGazeMode.FaceTracking;
+                avatar.Dirty();
+            }
+            if (plan == null) return;
+            ApplyPlan(plan);
+            if (plan.warnings.Count > 0) {
+                workLog.AddSection(
+                    Tr("faceTrackingService.unresolvedFaceTrackingMappings"),
+                    plan.warnings.Select(warning => $"* {warning}").Join('\n')
+                );
+            }
         }
 
         // After initial normalization, planning only reads staged configuration and live mesh names.
@@ -329,7 +354,10 @@ namespace VF.Service {
             plan.behaviors.AddRange(BuildBehaviors(expansions, finalNames, plan.warnings));
             plan.meshes.AddRange(meshes.Where(skin => skin != null).Distinct());
             if (plan.meshes.Count > FaceTrackingUtils.MaxFaceTrackingMeshes)
-                throw new VRCFBuilderException($"Face Tracking supports at most {FaceTrackingUtils.MaxFaceTrackingMeshes} meshes.");
+                throw new VRCFBuilderException(Tr(
+                    "faceTrackingService.faceTrackingSupportsAt3",
+                    FaceTrackingUtils.MaxFaceTrackingMeshes
+                ));
             foreach (var skin in names.GroupBy(pair => pair.Key.skin)) {
                 plan.renames[skin.Key] = skin.Where(pair => pair.Key.name != pair.Value).ToDictionary(pair => pair.Key.name, pair => pair.Value);
                 FaceTrackingUtils.EnsureMesh(plan.meshes, skin.Key);
@@ -366,9 +394,6 @@ namespace VF.Service {
                 avatar.visemeDampenAmount = dampening.amount;
             }
             avatar.Dirty();
-            if (plan.warnings.Count > 0)
-                Debug.LogWarning("VRCFury: Some Face Tracking blendshape mappings could not be resolved and were skipped:\n"
-                    + plan.warnings.JoinWithMore(10), avatar);
         }
 
         private Dictionary<FtBlendshapeRef, string> ResolveNames(
@@ -436,7 +461,12 @@ namespace VF.Service {
                     if (names.Length == 0) {
                         var key = mapping.slot >= FaceTrackingUtils.FaceTrackingCount ? ((VRC_AvatarDescriptor.Viseme)(mapping.slot - FaceTrackingUtils.FaceTrackingCount)).ToString()
                             : ((VRCAvatarDescriptor.FaceTrackingKey)mapping.slot).ToString();
-                        warnings.Add($"Set '{pending.name}', {key}: blendshape '{mapping.name}' was not found on any configured renderer.");
+                        warnings.Add(Tr(
+                            "faceTrackingService.setBlendshapeWasNot",
+                            pending.name,
+                            key,
+                            mapping.name
+                        ));
                     }
                     return names;
                 });
@@ -459,7 +489,10 @@ namespace VF.Service {
                 expansions.Add(pending.name, setNames.ToArray());
             }
             if (output.Count > FaceTrackingUtils.MaxBlendshapeSets)
-                throw new VRCFBuilderException($"Face Tracking supports at most {FaceTrackingUtils.MaxBlendshapeSets} blendshape sets.");
+                throw new VRCFBuilderException(Tr(
+                    "faceTrackingService.faceTrackingSupportsAt2",
+                    FaceTrackingUtils.MaxBlendshapeSets
+                ));
             return (output, expansions);
         }
 
@@ -472,7 +505,10 @@ namespace VF.Service {
                     : settings.targetMode == VRCAvatarDescriptor.ParameterBehaviorTargetMode.ApplyBlendSetWeight
                         && expansions.TryGetValue(settings.targetBlendSetName ?? "", out var expanded) ? expanded : new[] { settings.targetBlendSetName };
                 if (FaceTrackingUtils.TargetsBlendshape(settings) && names.Length == 0 && !string.IsNullOrEmpty(settings.targetBlendshapeName))
-                    warnings.Add($"Parameter behavior: blendshape '{settings.targetBlendshapeName}' was not found on any configured renderer.");
+                    warnings.Add(Tr(
+                        "faceTrackingService.parameterBehaviorBlendshapeWas",
+                        settings.targetBlendshapeName
+                    ));
                 foreach (var name in names) {
                     var copy = UnitySerializationUtils.CloneSerializable(settings);
                     if (FaceTrackingUtils.TargetsBlendshape(settings)) copy.targetBlendshapeName = name;
@@ -482,7 +518,10 @@ namespace VF.Service {
                 }
             }
             if (output.Count > FaceTrackingUtils.MaxParameterBehaviors)
-                throw new VRCFBuilderException($"Face Tracking supports at most {FaceTrackingUtils.MaxParameterBehaviors} parameter behaviors.");
+                throw new VRCFBuilderException(Tr(
+                    "faceTrackingService.faceTrackingSupportsAt",
+                    FaceTrackingUtils.MaxParameterBehaviors
+                ));
             return output;
         }
 

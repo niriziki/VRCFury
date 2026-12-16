@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -25,41 +26,33 @@ namespace VF.Builder.Haptics {
 
         public const int GroupCount = 127;
 
-        [Flags]
-        public enum SocketScaleFlags {
-            None = 0,
-            UnlockAll = 1 << 10,
-            UnlockLocalX = 1 << 11,
-            RadiusOffset = 1 << 12,
-            Twoway = 1 << 13,
-            Collapse = 1 << 14
-        }
-
         public static Vector3 EncodeSocketScale(
             int group,
             int pathIndex,
-            SocketScaleFlags flags = SocketScaleFlags.None,
-            float maxRadiusOffset = 0
+            SpsTags.SocketScaleFlagsX flagsX = SpsTags.SocketScaleFlagsX.None,
+            float maxRadiusOffset = 0,
+            SpsTags.SocketScaleFlagsZ flagsZ = SpsTags.SocketScaleFlagsZ.None
         ) {
             if (group < 1 || group > GroupCount) throw new ArgumentOutOfRangeException(nameof(group));
             if (pathIndex < 0 || pathIndex >= 8) throw new ArgumentOutOfRangeException(nameof(pathIndex));
-            if (((int)flags & ~0x7C00) != 0) throw new ArgumentOutOfRangeException(nameof(flags));
+            if (((int)flagsX & ~0x7C00) != 0) throw new ArgumentOutOfRangeException(nameof(flagsX));
             if (float.IsNaN(maxRadiusOffset) || maxRadiusOffset < 0) throw new ArgumentOutOfRangeException(nameof(maxRadiusOffset));
             // X: group ID 0-6 (nonzero), path index 7-9, flags 10-14.
-            // Y: 1 means unlimited; otherwise 2 + the maximum offset in world meters. Z: 1.
+            // Y: 1 means unlimited; otherwise 2 + the maximum offset in world meters.
+            // Z: more flags
             return new Vector3(
-                group | (pathIndex << 7) | (int)flags,
+                group | (pathIndex << 7) | (int)flagsX,
                 maxRadiusOffset == 0 || float.IsPositiveInfinity(maxRadiusOffset) ? 1 : 2 + maxRadiusOffset,
-                1
+                1 | (int)flagsZ
             );
         }
 
         public static Vector3 EncodePlugScale(float worldLength, float worldRadius) {
             if (!(worldLength > 0) || float.IsInfinity(worldLength)) {
-                throw new ArgumentOutOfRangeException(nameof(worldLength), "Plug length must be finite and positive.");
+                throw new ArgumentOutOfRangeException(nameof(worldLength), Tr("hapticUtils.plugLengthMustBe"));
             }
             if (!(worldRadius > 0) || float.IsInfinity(worldRadius)) {
-                throw new ArgumentOutOfRangeException(nameof(worldRadius), "Encoded plug radius must be finite and positive.");
+                throw new ArgumentOutOfRangeException(nameof(worldRadius), Tr("hapticUtils.encodedPlugRadiusMust"));
             }
             // Y starts at the overall radius, then follows the radius curve at the nearest socket.
             var radius = Mathf.Min(worldRadius, worldLength);
@@ -90,15 +83,19 @@ namespace VF.Builder.Haptics {
             while (true) {
                 if (IsZeroScale(current)) {
                     throw new Exception(
-                        "SPS cannot be used on an object with zero scale.\n\n" +
-                        "Component path: " + obj.GetDebugPath() + "\n" +
-                        "Offending object: " + current.GetDebugPath());
+                        Tr(
+                            "hapticUtils.spsCannotBeUsed3",
+                            obj.GetDebugPath(),
+                            current.GetDebugPath()
+                        ));
                 }
                 if (IsNegativeScale(current)) {
                     throw new Exception(
-                        "SPS cannot be used on an object with negative scale.\n\n" +
-                        "Component path: " + obj.GetDebugPath() + "\n" +
-                        "Offending object: " + current.GetDebugPath());
+                        Tr(
+                            "hapticUtils.spsCannotBeUsed2",
+                            obj.GetDebugPath(),
+                            current.GetDebugPath()
+                        ));
                 }
                 if (IsNonUniformScale(current)) {
                     var scale = current.localScale;
@@ -113,10 +110,11 @@ namespace VF.Builder.Haptics {
             var bypass = obj.Find("ItsOkayThatOgbMightBeBroken") != null;
             if (nonUniformScales.Any() && !bypass) {
                 throw new Exception(
-                    "SPS cannot be used on an object with non-uniform scale." +
-                    " This object (and all parents) must have a scale where X=Y=Z, such as 1,1,1, or 1.5,1.5,1.5, etc.\n\n" +
-                    "Component path: " + obj.GetDebugPath() + "\n" +
-                    "Offending objects:\n" + nonUniformScales.Join('\n'));
+                    Tr(
+                        "hapticUtils.spsCannotBeUsed",
+                        obj.GetDebugPath(),
+                        nonUniformScales.Join('\n')
+                    ));
             }
         }
 

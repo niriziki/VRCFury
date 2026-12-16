@@ -1,5 +1,7 @@
+using static VF.Localization.VFLocale;
 using System.Linq;
 using UnityEngine;
+using VF.Feature;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Inspector;
@@ -49,16 +51,14 @@ namespace VF.Service {
             return legacyParameter;
         }
 
-        public VFClip GetLegacyOnClip() {
-            GetLegacyParameter();
-            return legacyOnClip;
-        }
-
         public void RegisterLegacyObject(VFGameObject obj) {
-            var gate = GameObjects.Create("Legacy Mode", obj.parent);
-            obj.SetParent(gate, false);
-            gate.active = false;
-            GetLegacyOnClip()?.SetEnabled(gate, true);
+            BuildScope.Run(Tr("spsOptionsService.legacyContactOn", obj.GetDebugPath()), () => {
+                var gate = GameObjects.Create("Legacy Mode", obj.parent);
+                obj.SetParent(gate, false);
+                gate.active = false;
+                GetLegacyParameter();
+                legacyOnClip?.SetEnabled(gate, true);
+            });
         }
 
         [FeatureBuilderAction(FeatureOrder.MoveSpsMenus)]
@@ -67,38 +67,44 @@ namespace VF.Service {
             // Add this after socket entries, including when only a plug's DPS tip needs it.
             if (legacyParameter != null) {
                 var menu = menuService.GetMenu();
-                menu.GetSubmenu(mainPath);
                 // Menus sort by service ID, whose order is independent of build phase order.
-                menu.OverrideSortPosition(int.MaxValue, () => menu.NewMenuToggle($"{mainPath}/<b>Legacy Support<\\/b>\n<size=20>DPS\\/TPS\\/SPS1\\/SPS2\nOne socket at a time", legacyParameter));
-            }
-            
-            menuChanges.AddExtraAction(new MoveMenuItem {
-                fromPath = "Holes",
-                toPath = mainPath
-            });
-            menuChanges.AddExtraAction(new MoveMenuItem {
-                fromPath = "Sockets",
-                toPath = mainPath
-            });
-            if (mainPath != "SPS") {
-                menuChanges.AddExtraAction(new MoveMenuItem {
-                    fromPath = "SPS",
-                    toPath = mainPath
-                });
+                menu.GetSubmenu(mainPath);
+                menu.OverrideSortPosition(
+                    int.MaxValue,
+                    () => menu.NewMenuToggle($"{mainPath}/<b>Legacy Mode<\\/b>", legacyParameter)
+                );
             }
 
-            var icon = GetOptions().menuIcon?.Get()
-                       ?? VRCFuryEditorUtils.GetResource<Texture2D>("sps_icon.png");
-            menuChanges.AddExtraAction(new SetIcon {
-                path = mainPath,
-                icon = icon
-            });
-
+            var builder = GetOptionsBuilder();
+            BuildScope.Run(
+                builder != null ? globals.DescribeFeature(builder) : Tr("spsOptionsService.defaultSpsMenuSettings"),
+                () => QueueMenuChanges(mainPath)
+            );
         }
 
+        private void QueueMenuChanges(string mainPath) {
+            BuildScope.Run(Tr("spsOptionsService.collectingLegacySpsMenus"), () => {
+                menuChanges.AddExtraAction(new MoveMenuItem { fromPath = "Holes", toPath = mainPath });
+                menuChanges.AddExtraAction(new MoveMenuItem { fromPath = "Sockets", toPath = mainPath });
+            });
+            if (mainPath != "SPS") {
+                BuildScope.Run(
+                    Tr("spsOptionsService.usingTheConfiguredSps"),
+                    () => menuChanges.AddExtraAction(new MoveMenuItem { fromPath = "SPS", toPath = mainPath })
+                );
+            }
+
+            BuildScope.Run(Tr("spsOptionsService.settingTheSpsMenu"), () => {
+                var icon = GetOptions().menuIcon?.Get()
+                           ?? VRCFuryEditorUtils.GetResource<Texture2D>("sps_icon.png");
+                menuChanges.AddExtraAction(new SetIcon { path = mainPath, icon = icon });
+            });
+        }
+
+        private SpsOptionsBuilder GetOptionsBuilder() => globals.allBuildersInRun.OfType<SpsOptionsBuilder>().FirstOrDefault();
+
         public SpsOptions GetOptions() {
-            var opts = globals.allFeaturesInRun.OfType<SpsOptions>().FirstOrDefault();
-            return opts ?? new SpsOptions();
+            return GetOptionsBuilder()?.model ?? new SpsOptions();
         }
 
         public string GetMenuPath() {

@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -44,18 +45,17 @@ namespace VF.Utils {
         private static void Init() {
             if (!ReflectionHelper.IsReady<Reflection>()) return;
 
-            void Cleanup() {
-                if (restore == null) return;
-                var r = restore;
-                restore = null;
-                r();
-            }
-
             EditorApplication.update += () => {
                 if (restore != null && !IsRecording()) Cleanup();
             };
 
             AssemblyReloadEvents.beforeAssemblyReload += Cleanup;
+        }
+
+        private static void Cleanup() {
+            var previous = restore;
+            restore = null;
+            previous?.Invoke();
         }
 
         private static bool IsRecording() {
@@ -68,16 +68,26 @@ namespace VF.Utils {
 
         public static void Record(AnimationClip clip, VFGameObject baseObj, bool rewriteClip = true) {
             if (!ReflectionHelper.IsReady<Reflection>()) {
-                DialogUtils.DisplayDialog("VRCFury Animation Recorder",
-                    "VRCFury failed to initialize the recorder. Maybe this version of unity is not supported yet?", "Ok");
+                DialogUtils.DisplayDialog(Tr("recorderUtils.vrcfuryAnimationRecorder"),
+                    Tr("recorderUtils.vrcfuryFailedToInitialize"), Tr("common.ok"));
                 return;
             }
             if (IsRecording()) {
-                DialogUtils.DisplayDialog("VRCFury Animation Recorder", "An animation is already being recorded",
-                    "Ok");
+                DialogUtils.DisplayDialog(Tr("recorderUtils.vrcfuryAnimationRecorder"), Tr("recorderUtils.anAnimationIsAlready"),
+                    Tr("common.ok"));
                 return;
             }
 
+            Cleanup();
+            try {
+                StartRecording(clip, baseObj, rewriteClip);
+            } catch {
+                Cleanup();
+                throw;
+            }
+        }
+
+        private static void StartRecording(AnimationClip clip, VFGameObject baseObj, bool rewriteClip) {
             var animationWindow = EditorWindowFinder.GetOrOpenWindow<AnimationWindow>();
             animationWindow.Focus();
             var animState = Reflection.AnimationWindowState.GetValue(animationWindow);
@@ -85,17 +95,26 @@ namespace VF.Utils {
             var avatarObject = baseObj.GetAvatarRoot();
 
             var wasActive = avatarObject.active;
+            var expanded = CollapseUtils.GetExpanded();
+            var wasExpanded = expanded.Contains(avatarObject);
+            VFGameObject clone = null;
+            restore = () => {
+                if (clone != null) Object.DestroyImmediate((GameObject)clone);
+                if (baseObj != null) Selection.activeGameObject = baseObj;
+                if (avatarObject != null) {
+                    if (wasActive) avatarObject.active = true;
+                    if (wasExpanded) CollapseUtils.SetExpanded(avatarObject, true);
+                }
+            };
             avatarObject.active = false;
 
-            var clone = avatarObject.Clone();
+            clone = avatarObject.Clone();
             clone.active = true;
             clone.name = avatarObject.name + " (VRCFury Recording Copy)";
             if (clone.scene != avatarObject.scene) {
                 SceneManager.MoveGameObjectToScene(clone, avatarObject.scene);
             }
 
-            var expanded = CollapseUtils.GetExpanded();
-            var wasExpanded = expanded.Contains(avatarObject);
             CollapseUtils.SetExpanded(avatarObject, false);
             foreach (var child in avatarObject.GetSelfAndAllChildren()) {
                 if (expanded.Contains(child)) {
@@ -118,9 +137,12 @@ namespace VF.Utils {
             }
             var animator = clone.AddComponent<Animator>();
             var controller = new AnimatorController();
+            restore += () => Object.DestroyImmediate(controller);
             controller.AddLayer("Temp Controller For Recording");
             var layer = controller.layers.Last();
+            restore += () => Object.DestroyImmediate(layer.stateMachine);
             var state = layer.stateMachine.AddState("Main");
+            restore += () => Object.DestroyImmediate(state);
             state.motion = clip;
             animator.runtimeAnimatorController = controller;
 
@@ -143,24 +165,18 @@ namespace VF.Utils {
                     AnimatorObject = avatarObject,
                     ObjectPaths = VRCFObjectPathCache.GetPerFrame(avatarObject)
                 }) as VFClip;
-                if (wrapped == null) throw new Exception("Expected recording clip to load as VFClip");
+                if (wrapped == null) throw new Exception(Tr("recorderUtils.expectedRecordingClipTo"));
                 OverwriteClip(clip, wrapped.Save(avatarObject) as AnimationClip);
             }
 
-            restore = () => {
-                if (clone != null) clone.Destroy();
-                if (baseObj != null) Selection.activeGameObject = baseObj;
-                if (avatarObject != null) {
-                    if (wasActive) avatarObject.active = true;
-                    if (wasExpanded) CollapseUtils.SetExpanded(avatarObject, true);
-                }
-                if (clip != null && rewriteClip) {
+            restore += () => {
+                if (clip != null && rewriteClip && baseObj != null && avatarObject != null) {
                     var wrapped = VFMotion.Load(clip, new VFLoadContext {
                         OwnerObject = avatarObject,
                         AnimatorObject = avatarObject,
                         ObjectPaths = VRCFObjectPathCache.GetPerFrame(avatarObject)
                     }) as VFClip;
-                    if (wrapped == null) throw new Exception("Expected recording clip to load as VFClip");
+                    if (wrapped == null) throw new Exception(Tr("recorderUtils.expectedRecordingClipTo"));
                     ProjectBindingsForRecorder(wrapped, baseObj, avatarObject);
                     OverwriteClip(clip, wrapped.Save(avatarObject) as AnimationClip);
                 }
@@ -168,7 +184,11 @@ namespace VF.Utils {
         }
 
         private static void OverwriteClip(AnimationClip target, AnimationClip source) {
-            if (target == null || source == null) return;
+            if (target == null || source == null || source == target) return;
+            // Rewriting the bindings must preserve the authored additive reference, even a self-reference.
+            var settings = AnimationUtility.GetAnimationClipSettings(source);
+            settings.additiveReferencePoseClip = AnimationUtility.GetAnimationClipSettings(target).additiveReferencePoseClip;
+            AnimationUtility.SetAnimationClipSettings(source, settings);
             EditorUtility.CopySerialized(source, target);
         }
 

@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +16,10 @@ namespace VF.Builder.Haptics {
                 try {
                     ImportSettingsFromLegacySystems(plug, PlugRendererFinder.GetRenderers(plug), shouldSaveMasks);
                 } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to migrate legacy inputs for SPS Plug: {plug.owner().GetDebugPath()}", e);
+                    throw new ExceptionWithCause(Tr(
+                        "spsPlugPreparation.failedToMigrateLegacy",
+                        plug.owner().GetDebugPath()
+                    ), e);
                 }
             }
         }
@@ -77,14 +81,14 @@ namespace VF.Builder.Haptics {
             if (plug.textureMask.Get() != null) return;
             foreach (var renderer in renderers) {
                 foreach (var material in renderer.sharedMaterials) {
-                    var mask = TpsUtils.GetMask(material, renderer.GetMesh());
+                    var mask = TpsUtils.GetMask(material, renderer.GetMeshForReading());
                     if (mask == null) continue;
                     if (shouldSaveMasks) {
                         var materialPath = AssetDatabase.GetAssetPath(material);
                         var path = !materialPath.StartsWith("Assets/") ? "Assets/SPS Mask.asset"
                             : Path.GetDirectoryName(materialPath) + "/" + Path.GetFileNameWithoutExtension(materialPath) + " SPS Mask.asset";
                         mask.hideFlags = HideFlags.None;
-                        AssetDatabase.CreateAsset(mask, AssetDatabase.GenerateUniqueAssetPath(path));
+                        VRCFuryAssetDatabase.SaveAsset(mask, AssetDatabase.GenerateUniqueAssetPath(path));
                     }
                     plug.textureMask = mask;
                     return;

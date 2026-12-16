@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,11 +40,9 @@ namespace VF.Builder.Haptics {
         }
 
         public void RestoreAttachments() {
-            var constrainedObjects = context.root.GetConstraints(includeChildren: true)
-                .Where(c => c.IsParent()).Select(c => c.GetAffectedObject()).ToHashSet();
-            foreach (var parent in context.root.GetComponentsInSelfAndChildren<Transform>()) {
-                if (!constrainedObjects.Contains(parent.owner())) continue;
-                var constraint = parent.owner().GetConstraints().FirstOrDefault(c => c.IsParent());
+            var constraintsByTarget = context.root.GetConstraintsByTarget();
+            foreach (var parent in context.root.GetSelfAndAllChildren()) {
+                var constraint = constraintsByTarget[parent].FirstOrDefault(c => c.IsParent());
                 if (constraint == null) continue;
                 var sources = constraint.GetSources();
                 if (sources.Length < 2) continue;
@@ -69,14 +68,15 @@ namespace VF.Builder.Haptics {
                     if (name.ToLower().Contains("vag"))
                         AddBlendshapeIfPresent(socket, VRCFuryEditorUtils.Rev("2ECIFIRO"), new Vector2(0, 0.03f));
                     var closestBone = ClosestBoneUtils.GetPerFrame(context.root).GetClosestHumanoidBone(socket.owner());
-                    if (VRCFuryHapticSocketBaker.ShouldSupportOgbTouch(socket, closestBone))
+                    var nodes = VRCFuryHapticSocketBaker.GetDeformationNodes(socket, closestBone);
+                    if (VRCFuryHapticSocketBaker.ShouldSupportOgbTouch(nodes, closestBone))
                         AddBlendshapeIfPresent(socket, VRCFuryEditorUtils.Rev("egluBymmuT"), new Vector2(-0.15f, 0));
                 }
             }
         }
 
         public void RestoreBakedComponents() {
-            foreach (var obj in context.root.GetSelfAndAllChildren()) {
+            foreach (var obj in context.GetLegacyParents()) {
                 foreach (var name in new[] { "OGB_Baked_Orf", "BakedOGBOrifice", "BakedHapticSocket", "BakedSpsSocket" }) {
                     var baked = obj.Find(name);
                     if (!baked) continue;
@@ -94,7 +94,7 @@ namespace VF.Builder.Haptics {
         }
 
         public void RestoreMarkers() {
-            foreach (var obj in context.root.GetSelfAndAllChildren()) {
+            foreach (var obj in context.GetLegacyParents()) {
                 void Marker(string name, VRCFuryHapticSocket.AddLight type) {
                     var marker = obj.Find(name);
                     if (!marker) return;
@@ -153,8 +153,11 @@ namespace VF.Builder.Haptics {
         }
 
         public string DescribeAdditions() => added.Count == 0 ? null
-            : "Socket component will be added to:\n" + added.Select(pair =>
-                context.GetPath(pair.Key) + (pair.Value == null ? "" : " (" + pair.Value + ")")).Join('\n');
+            : Tr(
+                "spsSocketUpgrader.socketComponentWillBe",
+                added.Select(pair =>
+                context.GetPath(pair.Key) + (pair.Value == null ? "" : " (" + pair.Value + ")")).Join('\n')
+            );
 
         private static Tuple<VRCFuryHapticSocket.AddLight, Vector3, Quaternion> GetAttachmentFrame(VFGameObject obj) {
             var info = GetInfoFromLights(obj, true);

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using static VF.Localization.VFLocale;
+using System;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -7,28 +8,20 @@ using VF.Utils;
 
 namespace VF.Menu {
     internal static class RemoveUselessOverridesMenuItem {
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.uselessOverrides, priority = MenuItems.uselessOverridesPriority)]
-        private static void Run() {
-            VRCFuryBuildContext.Run(() => {
-                Run(MenuUtils.GetSelectedAvatar());
-            });
+        [VFInit]
+        private static void InitHierarchyMenu() {
+            MenuUtils.AddAvatarHierarchyCommand(
+                "removeUselessOverridesMenuItem.cleanupUselessOverrides",
+                obj => VRCFuryBuildContext.Run(() => Run(obj))
+            );
         }
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.uselessOverrides, true)]
-        private static bool Check() {
-            return MenuUtils.GetSelectedAvatar() != null;
-        }
-        
+
         private static void Run(VFGameObject avatarObj) {
             if (!DialogUtils.DisplayDialog(
-                    "Useless Override Cleanup",
-                    "This utility will remove all useless prefab overrides from the selected avatar." +
-                    "These are overrides where the override value is identical to the base value, and may be useful to cleanup" +
-                    " overrides after using unity's Reconnect Prefab feature." +
-                    "\n\nContinue?",
-                    "Yes",
-                    "Cancel"
+                    Tr("removeUselessOverridesMenuItem.uselessOverrideCleanup"),
+                    Tr("removeUselessOverridesMenuItem.thisUtilityWillRemove"),
+                    Tr("common.yes"),
+                    Tr("common.cancel")
                 )) return;
 
             foreach (var obj in avatarObj.GetSelfAndAllChildren()) {
@@ -46,7 +39,7 @@ namespace VF.Menu {
         private static bool ShouldKeepModification(PropertyModification o) {
             var component = o.target as UnityEngine.Component;
             if (component == null) return true;
-            var so = new SerializedObject(component);
+            using var so = new SerializedObject(component);
             var originalProp = so.FindProperty(o.propertyPath);
             if (originalProp == null || originalProp.propertyType != SerializedPropertyType.Float) return true;
             var originalValue = originalProp.floatValue;

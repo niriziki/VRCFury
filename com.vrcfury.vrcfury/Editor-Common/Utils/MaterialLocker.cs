@@ -1,4 +1,6 @@
+using static VF.Localization.VFLocale;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
@@ -25,10 +27,18 @@ namespace VF.Utils {
                 LockUnsafe(mat);
             } catch (Exception e) {
                 throw new ExceptionWithCause(
-                    $"Failed to lock material {mat.name}. This usually means your Poiyomi is out of date. " +
-                    $"You can update it from https://poiyomi.github.io/vpm",
+                    Tr("materialLocker.failedToLockMaterial", mat.name),
                     e
                 );
+            }
+        }
+
+        internal static void TryLockBatch(IEnumerable<Material> materials) {
+            try {
+                if (UsesD4rk(injectedAvatarObject, true)) return;
+                PoiyomiUtils.LockPoiyomiMaterials(materials);
+            } catch (Exception) {
+                // The clone path retries individual locks with the material and plug in its error.
             }
         }
 

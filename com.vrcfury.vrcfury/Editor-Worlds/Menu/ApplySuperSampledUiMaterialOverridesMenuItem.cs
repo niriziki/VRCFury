@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -13,20 +14,25 @@ namespace VF.Menu {
     internal static class ApplySuperSampledUiMaterialOverridesMenuItem {
         private const string MaterialName = "VRCSuperSampledUIMaterial";
 
-        [MenuItem(MenuItems.applySuperSampledUiMaterialOverrides, priority = MenuItems.applySuperSampledUiMaterialOverridesPriority)]
-        private static void Run() {
+        internal static void Run() {
             VRCFExceptionUtils.ErrorDialogBoundary(() => {
                 if (!DialogUtils.DisplayDialog(
-                        "Apply VRCSuperSampledUIMaterial Overrides",
-                        "This utility finds prefab overrides in loaded scenes where an object reference changed from null to VRCSuperSampledUIMaterial, applies them to the deepest prefab base, then removes redundant supersampled overrides.\n\nContinue?",
-                        "Yes",
-                        "Cancel"
+                        Tr("applySuperSampledUiMaterialOverridesMenuItem.applyVrcsupersampleduimaterialOverrides"),
+                        Tr("applySuperSampledUiMaterialOverridesMenuItem.thisUtilityFindsPrefab"),
+                        Tr("common.yes"),
+                        Tr("common.cancel")
                     )) return;
                 var counts = ApplyInLoadedScenes();
                 DialogUtils.DisplayDialog(
-                    "Apply VRCSuperSampledUIMaterial Overrides",
-                    $"Set {counts.prefabPropertiesSet} prefab propert{(counts.prefabPropertiesSet == 1 ? "y" : "ies")}, reverted {counts.nestedPrefabOverridesReverted} nested prefab override{(counts.nestedPrefabOverridesReverted == 1 ? "" : "s")}, reverted {counts.sceneOverridesReverted} scene override{(counts.sceneOverridesReverted == 1 ? "" : "s")}, saved {counts.prefabsSaved} prefab{(counts.prefabsSaved == 1 ? "" : "s")}.",
-                    "Ok"
+                    Tr("applySuperSampledUiMaterialOverridesMenuItem.applyVrcsupersampleduimaterialOverrides"),
+                    Tr(
+                        "applySuperSampledUiMaterialOverridesMenuItem.setPrefabPropertReverted",
+                        counts.prefabPropertiesSet,
+                        counts.nestedPrefabOverridesReverted,
+                        counts.sceneOverridesReverted,
+                        counts.prefabsSaved
+                    ),
+                    Tr("common.ok")
                 );
             });
         }
@@ -51,7 +57,7 @@ namespace VF.Menu {
                     .Select(AssetDatabase.LoadAssetAtPath<Material>)
                     .FirstOrDefault(m => m != null && m.name == MaterialName);
                 if (ssMaterial == null) {
-                    Debug.LogWarning($"{MaterialName} not found");
+                    Debug.LogWarning(Tr("applySuperSampledUiMaterialOverridesMenuItem.notFound", MaterialName));
                     return;
                 }
 
@@ -66,7 +72,8 @@ namespace VF.Menu {
 
                 foreach (var sceneComponent in VFGameObject.GetRoots().SelectMany(root => root.GetComponentsInSelfAndChildren())) {
                     if (!PrefabUtility.IsPartOfPrefabInstance(sceneComponent)) continue;
-                    foreach (var sceneProp in new SerializedObject(sceneComponent).IterateFast()) {
+                    using var sceneObject = new SerializedObject(sceneComponent);
+                    foreach (var sceneProp in sceneObject.IterateFast()) {
                         if (sceneProp.propertyType != SerializedPropertyType.ObjectReference) continue;
                         if (sceneProp.objectReferenceValue != ssMaterial) continue;
 
@@ -78,7 +85,8 @@ namespace VF.Menu {
                                 if (c != sceneComponent) sourceToHoldSsMaterial = c;
                                 break;
                             } else {
-                                var sourceProp = new SerializedObject(source).FindProperty(sceneProp.propertyPath);
+                                using var sourceObject = new SerializedObject(source);
+                                var sourceProp = sourceObject.FindProperty(sceneProp.propertyPath);
                                 if (sourceProp == null || sourceProp.propertyType != SerializedPropertyType.ObjectReference) break;
                                 if (sourceProp.objectReferenceValue != ssMaterial && sourceProp.objectReferenceValue != null) break;
                                 c = source;
@@ -103,7 +111,7 @@ namespace VF.Menu {
                             .ToImmutableDictionary(pair => pair.Item1, pair => pair.Item2);
                         foreach (var action in singlePrefabActions) {
                             if (!idsToComponents.TryGetValue(action.Key.objectid, out var component)) continue;
-                            var so = new SerializedObject(component);
+                            using var so = new SerializedObject(component);
                             var prop = so.FindProperty(action.Key.propertyName);
                             if (prop == null) continue;
                             var task = action.Value;

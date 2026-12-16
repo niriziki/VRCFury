@@ -1,9 +1,11 @@
-﻿using VF.Builder;
+﻿using static VF.Localization.VFLocale;
+using VF.Builder;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using VF.Feature.Base;
 using VF.Injector;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
@@ -17,27 +19,39 @@ namespace VF.Service {
         [VFAutowired] private readonly VF.Plugin.IAvatarOutput avatarOutput;
 
         private VRCExpressionParameters _asset;
+        private (int cost, VRCExpressionParameters.Parameter[] parameters)? beforeBuild;
+        private readonly Dictionary<string, string> parameterSources = new(StringComparer.Ordinal);
         private VRCExpressionParameters asset => _asset != null ? _asset : (_asset = MakeParams());
 
         public VRCExpressionParameters.Parameter AddOrMerge(VRCExpressionParameters.Parameter parameter) {
             var existing = asset.FindParameter(parameter.name);
             if (existing != null) {
                 if (parameter.valueType != existing.valueType) {
-                    throw new Exception($"VRCF tried to create expression parameter {parameter.name} with type {parameter.valueType},"
-                        + $" but parameter already exists with type {existing.valueType}");
+                    throw new Exception(Tr(
+                        "expressionParamsService.vrcfTriedToCreate",
+                        parameter.name,
+                        parameter.valueType,
+                        existing.valueType
+                    ));
                 }
                 if (!parameter.HasSameNetworkEncoding(existing)) {
-                    throw new Exception($"VRCF tried to merge expression parameter {parameter.name}, but its network bit width or signedness"
-                        + " conflicts with the existing parameter");
+                    throw new Exception(Tr("expressionParamsService.vrcfTriedToMerge2", parameter.name));
                 }
                 if (!parameter.HasSameInterpolation(existing)) {
-                    throw new Exception($"VRCF tried to merge expression parameter {parameter.name}, but its interpolation duration conflicts with the existing parameter");
+                    throw new Exception(Tr("expressionParamsService.vrcfTriedToMerge", parameter.name));
                 }
                 return existing;
             }
             SetParameters(asset.parameters.Append(parameter));
+            if (!string.IsNullOrEmpty(parameter.name)) {
+                var source = BuildScope.CurrentDescription;
+                if (string.IsNullOrEmpty(source)) parameterSources.Remove(parameter.name);
+                else parameterSources[parameter.name] = source;
+            }
             return parameter;
         }
+
+        public string GetSource(string name) => parameterSources.TryGetValue(name, out var source) ? source : null;
 
         public void SetParameters(IEnumerable<VRCExpressionParameters.Parameter> parameters) {
             var entries = parameters.ToArray();
@@ -67,6 +81,56 @@ namespace VF.Service {
 
         public int CalcTotalCost() => avatarOutput.GetAvatarParams()?.CalcTotalCost() ?? 0;
 
+        [FeatureBuilderAction(FeatureOrder.CaptureInitialState)]
+        public void CaptureBeforeBuild() {
+            if (beforeBuild != null) return;
+            var parameters = GetSnapshot();
+            beforeBuild = (CalcTotalCost(), parameters);
+            var avatarDescriptor = Tr("common.avatarDescriptor");
+            foreach (var parameter in parameters) {
+                if (!string.IsNullOrEmpty(parameter.name)) parameterSources.TryAdd(parameter.name, avatarDescriptor);
+            }
+        }
+
+        public void WriteBuildReport(WorkLogService workLog) {
+            if (beforeBuild == null) return;
+            var (beforeCost, before) = beforeBuild.Value;
+            beforeBuild = null;
+            var after = ReadOnlyParameters.ToArray();
+            if (before.Length == 0 && after.Length == 0) return;
+
+            var lines = new List<string> {
+                Tr("expressionParamsService.beforeProcessingSyncedBits", beforeCost),
+                Tr("expressionParamsService.afterProcessingSyncedBits", CalcTotalCost()),
+                Tr("expressionParamsService.availableBudgetBits", GetMaxCost())
+            };
+            var byName = after.ToLookup(p => p.name);
+            foreach (var original in before.GroupBy(p => p.name).Select(group => group.First()).OrderBy(p => p.name)) {
+                var final = byName[original.name].FirstOrDefault();
+                if (final == null) {
+                    if (original.IsNetworkSynced()) lines.Add(Tr("expressionParamsService.removedWasSynced", original.name));
+                    continue;
+                }
+                if (original.IsNetworkSynced() == final.IsNetworkSynced()
+                    && original.HasSameNetworkEncoding(final)) continue;
+                lines.Add($"* {original.name}: {Describe(original)} → {Describe(final)}");
+            }
+            workLog.AddSection(Tr("expressionParamsService.expressionParameters"), lines.Join('\n'));
+
+            static string Describe(VRCExpressionParameters.Parameter parameter) {
+                var sync = parameter.IsNetworkSynced() ? "synced" : "local";
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+                if (parameter.valueType != VRCExpressionParameters.ValueType.Bool) {
+                    var representation = parameter.flippedRepresentation ? Tr("expressionParamsService.flippedRepresentation") : Tr("expressionParamsService.standardRepresentation");
+                    return $"{parameter.valueType}, {sync} ({parameter.TypeCost()} bits, {representation})";
+                }
+#endif
+                return parameter.IsNetworkSynced()
+                    ? $"{parameter.valueType}, {sync} ({parameter.TypeCost()} bits)"
+                    : $"{parameter.valueType}, {sync}";
+            }
+        }
+
         public static int GetMaxCost() {
             var maxBits = VRCExpressionParameters.MAX_PARAMETER_COST;
             if (maxBits > 9999) {
@@ -85,12 +149,15 @@ namespace VF.Service {
             var origParams = avatarOutput.GetAvatarParams();
             if (globals.useOriginalAssets && origParams != null) return origParams;
             VRCExpressionParameters prms;
-            if (VrcfObjectFactory.DidCreate(origParams)) {
-                // We probably made this in an earlier preprocessor hook, so we can just adopt it
+            if (VrcfObjectFactory.DidCreate(origParams) && !origParams.IsSaved()) {
                 prms = origParams;
             } else if (origParams != null) {
                 prms = origParams.Clone();
-                prms.WorkLog($"Loaded expression parameters for mutation from {origParams.GetPathAndName()} ({origParams.parameters.Length} entries)");
+                prms.WorkLog(Tr(
+                    "expressionParamsService.loadedExpressionParametersFor",
+                    origParams.GetPathAndName(),
+                    origParams.parameters.Length
+                ));
             } else {
                 prms = VrcfObjectFactory.Create<VRCExpressionParameters>();
                 prms.parameters = new VRCExpressionParameters.Parameter[] { };

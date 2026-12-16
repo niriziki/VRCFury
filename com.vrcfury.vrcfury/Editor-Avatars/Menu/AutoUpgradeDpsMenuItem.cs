@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
 using VF.Utils;
 
 namespace VF.Menu {
@@ -9,28 +10,17 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, true);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.dpsAutoUpgrade, priority = MenuItems.dpsAutoUpgradePriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Disabling this option will prevent your DPS/TPS assets from triggering haptics or" +
-                    " triggering depth animations, and may prevent them from working entirely in certain worlds" +
-                    " or future versions of VRChat.\n\n" +
-                    " Are you sure you want to continue?",
-                    "Yes, never upgrade DPS/TPS",
-                    "Cancel"
+                    Tr("autoUpgradeDpsMenuItem.warning"),
+                    Tr("autoUpgradeDpsMenuItem.disablingThisOptionWill"),
+                    Tr("autoUpgradeDpsMenuItem.yesNeverUpgradeDps"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.dpsAutoUpgrade, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.dpsAutoUpgrade, Get());
-            return true;
         }
     }
 }

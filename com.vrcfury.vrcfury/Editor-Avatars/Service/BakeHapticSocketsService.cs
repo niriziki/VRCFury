@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using Party = VF.Builder.Haptics.SelfAndOthersReceiverService.Party;
 using System;
 using System.Collections.Generic;
@@ -44,7 +45,9 @@ namespace VF.Service {
         [VFAutowired] private readonly BakeHapticPlugsService bakedPlugs;
         [VFAutowired] private readonly SpsChannelsService channels;
         [VFAutowired] private readonly SpsAutoChannelGenerator autoChannelGenerator;
+        [VFAutowired] private readonly SpsConfigurer configurer;
         [VFAutowired] private readonly ParameterInjectService parameterInjectService;
+        [VFAutowired] private readonly WorkLogService workLog;
         private VFAvatarController fx => controllers.GetFx();
         private VFAvatarController actionController => controllers.GetAction();
         [VFAutowired] private readonly MenuService menuService;
@@ -69,8 +72,8 @@ namespace VF.Service {
             var options = spsOptions.GetOptions();
             var saved = options.saveSockets;
 
-            var enableAuto = options.autoModeAvailable
-                && avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>().Any(socket => socket.addMenuItem && socket.enableAuto);
+            var sockets = avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>();
+            var enableAuto = options.autoModeAvailable && sockets.Any(socket => socket.addMenuItem && socket.enableAuto);
             VFAParam autoOn = null;
             VFClip autoOnClip = null;
             if (enableAuto) {
@@ -85,18 +88,18 @@ namespace VF.Service {
                 }
             }
 
-            var hasSockets = avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>().Any();
-            var legacyOn = hasSockets ? spsOptions.GetLegacyParameter() : null;
-            var legacyOnClip = hasSockets ? spsOptions.GetLegacyOnClip() : null;
+            var legacyOn = sockets.Length > 0 ? spsOptions.GetLegacyParameter() : null;
 
             var autoSockets = new List<(string name, VFAParam enabled, VFGameObject receiverSpace, HumanBodyBones? bone)>();
             var exclusiveTriggers = new List<(string name, VFAParam on)>();
+            var usedToggleParameters = new HashSet<string>();
             var usedMenuNames = new HashSet<string>();
             var usedOscIds = new HashSet<string>();
-            foreach (var socket in avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>()) {
-                try {
-                    VFGameObject obj = socket.owner();
-                    PhysboneUtils.RemoveFromPhysbones(socket.owner());
+            var bakedSockets = new List<(string path, VRCFuryHapticSocketEditor.BakeResult baked)>();
+            foreach (var socket in sockets) {
+                var obj = socket.owner();
+                BuildScope.Run(Tr("bakeHapticSocketsService.spsSocketOn", obj.GetDebugPath()), () => {
+                    PhysboneUtils.RemoveFromPhysbones(obj);
 
                     var preferredMenuName = VRCFuryHapticSocketEditor.GetMenuName(socket);
                     var menuName = HapticUtils.MakeUniqueId(usedMenuNames, preferredMenuName);
@@ -104,22 +107,33 @@ namespace VF.Service {
                         usedOscIds,
                         HapticUtils.GetPreferredId(socket, s => s.oscId, _ => preferredMenuName)
                     );
-                    Debug.Log("Baking haptic component in " + socket.owner().GetDebugPath() + " as " + oscId);
 
                     VFAParam toggleParam = null;
                     if (socket.addMenuItem) {
-                        toggleParam = fx.GetOrCreateBool(uniqueParams.GetObjectScopedName(obj, "Socket"));
+                        var parameterName = string.IsNullOrWhiteSpace(socket.menuGlobalParameter)
+                            ? uniqueParams.GetObjectScopedName(obj, "Socket")
+                            : socket.menuGlobalParameter;
+                        if (!usedToggleParameters.Add(parameterName)) {
+                            throw new VRCFBuilderException(Tr("bakeHapticSocketsService.multipleSpsSocketsUse", parameterName));
+                        }
+                        toggleParam = fx.GetOrCreateBool(parameterName);
                         toggleParam.MakeExpressionBool(saved: saved);
                         var icon = socket.menuIcon?.Get();
-                        menu.NewMenuToggle($"{spsOptions.GetMenuPath()}/{menuName}", toggleParam, icon: icon);
+                        menu.NewMenuToggle(
+                            $"{spsOptions.GetMenuPath()}/{menuName}",
+                            toggleParam,
+                            icon: icon
+                        );
                     }
 
                     if (!BuildTargetUtils.IsDesktop()) {
-                        continue;
+                        bakedSockets.Add((obj.GetPath(avatarObject, true), null));
+                        return;
                     }
 
                     var bakeResult = socketBaker.Bake(socket, legacyPlugCompatibility: options.legacyModeAvailable,
                         tpsDepthAnimationCompatibility: options.tpsDepthAnimationCompatibility, avatarRoot: avatarObject);
+                    bakedSockets.Add((obj.GetPath(avatarObject, true), bakeResult));
                     var receiverSpace = bakeResult.plugReceivers.request.frame;
                     channels.Register(socket, new Lazy<VFBlendTreeDirect>(() => objectTrees.Get(receiverSpace)));
                     foreach (var limit in bakeResult.radiusOffsetLimits) {
@@ -146,8 +160,9 @@ namespace VF.Service {
                         expressionParams.AddOrMerge(ExpressionParam.Create(paramPrefix + "/DepthRadius")
                             .Float().Default(mainReceivers.request.worldRadius).Unsynced());
 
-                        if (VRCFuryHapticSocketBaker.ShouldSupportOgbTouch(socket, autoChannelGenerator.GetClosestBone(socket.owner()))) {
-                            var radius = (autoChannelGenerator.GetAvatarViewPosition(socket.owner())?.y ?? 0) * 0.03f;
+                        var closestBone = autoChannelGenerator.GetClosestBone(obj);
+                        if (VRCFuryHapticSocketBaker.ShouldSupportOgbTouch(bakeResult.nodes, closestBone)) {
+                            var radius = (autoChannelGenerator.GetAvatarViewPosition(obj)?.y ?? 0) * 0.03f;
                             if (radius > 0) {
                                 foreach (var self in new[] { true, false }) {
                                     hapticContacts.AddReceiver(new HapticContactsService.ReceiverRequest {
@@ -165,12 +180,27 @@ namespace VF.Service {
                             }
                         }
 
+                        if (closestBone == HumanBodyBones.Hips
+                            && configurer.GetAutoHipFrontBackChannel(socket, bakeResult.nodes) == SpsTags.HipsFrontChannel) {
+                            hapticContacts.AddReceiver(new HapticContactsService.ReceiverRequest {
+                                obj = receiverSpace,
+                                radius = 0.1f,
+                                paramName = paramPrefix + "/FrotOthers",
+                                objName = "Receiver - Sockets (Others)",
+                                tags = new[] { SpsTags.FormatSocket(SpsTags.PublicChannel), SpsTags.LegacySocket },
+                                party = HapticUtils.ReceiverParty.Others,
+                                localOnly = true,
+                                usePrefix = false,
+                                enableWithOgb = true
+                            });
+                        }
+
                         receiverAnimator.RegisterOgbDepth(mainReceivers, paramPrefix);
                     }
 
                     var math = new Lazy<BlendtreeMath>(() => new BlendtreeMath(fx, objectTrees.Get(receiverSpace)));
                     var measurements = new Lazy<Func<Party, Func<string, VFAParam>>>(() =>
-                        socketMeasurements.GetMeasurements(socket, bakeResult, oscId));
+                        socketMeasurements.GetMeasurements(bakeResult, oscId));
 
                     if (socket.depthActions2.Count > 0) {
                         depthAnimations.CreateAnims(
@@ -214,15 +244,10 @@ namespace VF.Service {
                         }
                     }
 
-                    if (legacyOnClip != null) {
+                    if (legacyOn != null) {
                         bakeResult.channelContacts.OnAllSetsAvailable(_ => {
                             foreach (var child in new[] { bakeResult.legacyLights, bakeResult.legacyFrontSender }.NotNull()) {
                                 spsOptions.RegisterLegacyObject(child);
-                            }
-                            var legacyGizmo = obj.GetComponent<VRCFurySocketGizmo>();
-                            if (legacyGizmo != null) {
-                                legacyGizmo.data.useLegacyLights = false;
-                                legacyOnClip.SetCurve(legacyGizmo, "data.useLegacyLights", bakeResult.legacyLights != null ? 1 : 0);
                             }
                         });
                     }
@@ -233,10 +258,9 @@ namespace VF.Service {
 
                     // Do the toggle last so all the objects have been generated and can be toggled on/off
                     var relocated = bakeResult.bakeRoot.parent != obj;
-                    VFClip onClip = null;
                     if (toggleParam != null || relocated) {
                         bakeResult.bakeRoot.active = false;
-                        onClip = clipFactory.NewClip($"{oscId}");
+                        var onClip = clipFactory.NewClip($"{oscId}");
                         onClip.SetEnabled(bakeResult.bakeRoot, true);
                         var toggleTree = directTreeService.Create($"{oscId} - Toggle");
                         if (relocated) {
@@ -254,7 +278,7 @@ namespace VF.Service {
                         forceEnable.Add(obj);
 
                         var activeClip = actionClipService.LoadState($"SPS - Menu Actions for {oscId}", socket.activeActions);
-                        if (new AnimatorIterator.Clips().From(activeClip).SelectMany(clip => clip.GetAllBindings()).Any()) {
+                        if (new AnimatorIterator.Clips().From(activeClip).Any(clip => clip.GetAllBindings().Count > 0)) {
                             var activeAnimLayer = fx.NewLayer($"SPS - Menu Actions for {oscId}");
                             var off = activeAnimLayer.NewState("Off");
                             var on = activeAnimLayer.NewState("On").WithAnimation(activeClip);
@@ -263,19 +287,15 @@ namespace VF.Service {
                             on.TransitionsTo(off).When(toggleParam.IsFalse());
                         }
 
-                        var gizmo = obj.GetComponent<VRCFurySocketGizmo>();
-                        if (gizmo != null) {
-                            gizmo.show = false;
-                            onClip.SetCurve(gizmo, "show", 1);
-                        }
-
                         if (autoOnClip != null && socket.enableAuto) {
                             autoSockets.Add((oscId, toggleParam, receiverSpace, autoChannelGenerator.GetClosestBone(obj)));
                         }
                     }
-                } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build SPS Socket: {socket.owner().GetDebugPath()}", e);
-                }
+                });
+            }
+
+            if (bakedSockets.Count > 0) {
+                workLog.AddSection(Tr("bakeHapticSocketsService.spsSocketBakeReport"), () => FormatBakeReport(bakedSockets, options.legacyModeAvailable));
             }
 
             if (legacyOn != null && exclusiveTriggers.Count >= 2) {
@@ -373,6 +393,38 @@ namespace VF.Service {
 
                 if (addNext != null) addNext(active);
             }
+        }
+
+        // Legacy lights and TPS senders are created when the socket's final channel sets are known.
+        private static string FormatBakeReport(
+            IEnumerable<(string path, VRCFuryHapticSocketEditor.BakeResult baked)> bakedSockets,
+            bool legacyModeAvailable
+        ) {
+            var report = new List<string>();
+            foreach (var (path, baked) in bakedSockets) {
+                if (baked == null) {
+                    report.Add(Tr("bakeHapticSocketsService.socketContactsAndDeformation", path));
+                    continue;
+                }
+                report.Add($"* {path}");
+                if (baked.mainSender is null) {
+                    report.Add(Tr("bakeHapticSocketsService.deformationAndLegacyPlug"));
+                    continue;
+                }
+                report.Add(Tr(
+                    "bakeHapticSocketsService.deformationEnabledGuidedPath",
+                    baked.pathRoots.Length
+                ));
+                if (baked.legacyLights is not null) {
+                    report.Add(Tr("bakeHapticSocketsService.legacyPlugLightsBaked"));
+                } else {
+                    report.Add(legacyModeAvailable
+                        ? Tr("bakeHapticSocketsService.legacyPlugLightsSkipped")
+                        : Tr("bakeHapticSocketsService.legacyPlugCompatibilityDisabled"));
+                }
+                if (baked.legacyFrontSender is not null) report.Add(Tr("bakeHapticSocketsService.tpsDepthAnimationCompatibility"));
+            }
+            return report.Join('\n');
         }
     }
 }

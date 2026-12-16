@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -15,12 +16,13 @@ namespace VF.Builder {
         private static readonly Dictionary<VFGameObject, VRCFArmatureCache> perFrame
             = new Dictionary<VFGameObject, VRCFArmatureCache>();
         [VFAutowired] [CanBeNull] private VFGameObject avatarObject;
-        private readonly List<Snapshot> snapshots = new List<Snapshot>();
+        private Snapshot snapshot;
 
         private class Snapshot {
             public readonly Dictionary<HumanBodyBones, string> bonePaths = new Dictionary<HumanBodyBones, string>();
             public readonly Dictionary<HumanBodyBones, VFGameObject> boneObjects = new Dictionary<HumanBodyBones, VFGameObject>();
             public readonly HashSet<VFGameObject> nonEyeBoneParents = new HashSet<VFGameObject>();
+            public HumanoidHipsCorrection hipsCorrection;
         }
 
         public static VRCFArmatureCache GetPerFrame(VFGameObject avatarObject) {
@@ -40,14 +42,11 @@ namespace VF.Builder {
             Scheduler.Schedule(perFrame.Clear, 0);
         }
 
-        private IEnumerable<Snapshot> GetSnapshots(bool reverse = false) {
-            if (snapshots.Count == 0) Capture();
-            return reverse ? snapshots.AsEnumerable().Reverse() : snapshots;
-        }
-        public void Capture() {
-            var snapshot = CreateSnapshot(avatarObject);
-            if (snapshot != null) snapshots.Add(snapshot);
-        }
+        private Snapshot GetSnapshot() => snapshot ??= CreateSnapshot(avatarObject);
+
+        public void Capture() => snapshot = CreateSnapshot(avatarObject);
+
+        internal HumanoidHipsCorrection GetHipsCorrection() => GetSnapshot()?.hipsCorrection;
 
         private static Snapshot CreateSnapshot(VFGameObject avatarObject) {
             if (avatarObject == null) return null;
@@ -56,66 +55,82 @@ namespace VF.Builder {
 
             var snapshot = new Snapshot();
 
-            var so = new SerializedObject(animator.avatar);
+            using var so = new SerializedObject(animator.avatar);
             var skeletonIndexToBoneHash = GetSkeletonIndexToBoneHash(so);
             var boneHashToPath = GetBoneHashToPath(so);
 
             foreach (var bone in GetAllBoneTypes()) {
-                var skeletonIndex = GetSkeletonIndex(so, bone);
-                if (!skeletonIndexToBoneHash.TryGetValue(skeletonIndex, out var boneHash)) continue;
-                if (!boneHashToPath.TryGetValue(boneHash, out var path)) continue;
+                var path = GetBonePath(so, bone, skeletonIndexToBoneHash, boneHashToPath);
+                if (path == null) continue;
                 snapshot.bonePaths[bone] = path;
                 var obj = avatarObject.Find(path);
                 if (obj != null) snapshot.boneObjects[bone] = obj;
             }
 
-            snapshot.nonEyeBoneParents.Add(avatarObject);
+            if (snapshot.boneObjects.TryGetValue(HumanBodyBones.Hips, out var mappedHips)
+                && snapshot.boneObjects.TryGetValue(HumanBodyBones.Spine, out var spine)) {
+                var correction = HumanoidHipsCorrection.Find(
+                    so,
+                    avatarObject,
+                    mappedHips,
+                    spine,
+                    boneHashToPath
+                );
+                if (correction != null) {
+                    snapshot.hipsCorrection = correction;
+                    snapshot.bonePaths[HumanBodyBones.Hips] = correction.hips.GetPath(avatarObject);
+                    snapshot.boneObjects[HumanBodyBones.Hips] = correction.hips;
+                }
+            }
+
             foreach (var pair in snapshot.boneObjects) {
                 if (pair.Key == HumanBodyBones.LeftEye || pair.Key == HumanBodyBones.RightEye) continue;
                 var current = pair.Value;
-                while (current != null && current != avatarObject) {
-                    snapshot.nonEyeBoneParents.Add(current);
+                while (current != null && current != avatarObject && snapshot.nonEyeBoneParents.Add(current)) {
                     current = current.parent;
                 }
             }
+            snapshot.nonEyeBoneParents.Add(avatarObject);
             return snapshot;
         }
 
-        public VFGameObject FindBoneOnArmatureOrNull(
-            HumanBodyBones findBone,
-            bool reverse = false
+        private static string GetBonePath(
+            SerializedObject avatar,
+            HumanBodyBones bone,
+            Dictionary<int, long> skeletonIndexToBoneHash,
+            Dictionary<long, string> boneHashToPath
         ) {
+            return skeletonIndexToBoneHash.TryGetValue(GetSkeletonIndex(avatar, bone), out var hash)
+                && boneHashToPath.TryGetValue(hash, out var path) ? path : null;
+        }
+
+        public VFGameObject FindBoneOnArmatureOrNull(HumanBodyBones findBone) {
             try {
-                return FindBoneOnArmatureOrException(findBone, reverse);
+                return FindBoneOnArmatureOrException(findBone);
             } catch (Exception) {
                 return null;
             }
         }
 
-        public VFGameObject FindBoneOnArmatureOrException(
-            HumanBodyBones findBone,
-            bool reverse = false
-        ) {
-            var snapshots = GetSnapshots(reverse).ToList();
-            foreach (var snapshot in snapshots) {
-                if (snapshot.boneObjects.TryGetValue(findBone, out var obj) && obj != null) return obj;
+        public VFGameObject FindBoneOnArmatureOrException(HumanBodyBones findBone) {
+            var current = GetSnapshot();
+            if (current != null) {
+                if (current.boneObjects.TryGetValue(findBone, out var obj) && obj != null) return obj;
+                if (current.bonePaths.TryGetValue(findBone, out var path)) {
+                    throw new VRCFBuilderException(
+                        Tr("vrcfArmatureCache.failedToFindObject", findBone, path)
+                    );
+                }
             }
-            foreach (var snapshot in snapshots) {
-                if (!snapshot.bonePaths.TryGetValue(findBone, out var path)) continue;
-                throw new VRCFBuilderException(
-                    "Failed to find " + findBone + " object on avatar, but bone was listed in humanoid descriptor. " +
-                    "Did you rename one of your avatar's bones on accident? The path to this bone should be:\n" +
-                    path);
-            }
-            if (!snapshots.Any(snapshot => snapshot.bonePaths.ContainsKey(HumanBodyBones.Hips))) {
+            if (current?.bonePaths.ContainsKey(HumanBodyBones.Hips) != true) {
                 var animator = avatarObject == null ? null : avatarObject.GetComponent<Animator>();
                 if (animator == null)
-                    throw new Exception($"{findBone} bone could not be found because the avatar's Animator is missing");
+                    throw new Exception(Tr("vrcfArmatureCache.boneCouldNotBe3", findBone));
                 if (animator.avatar == null)
-                    throw new Exception($"{findBone} bone could not be found because the Animator doesn't have an Avatar set");
-                throw new Exception($"{findBone} bone could not be found because avatar's rig is not set to humanoid");
+                    throw new Exception(Tr("vrcfArmatureCache.boneCouldNotBe2", findBone));
+                throw new Exception(Tr("vrcfArmatureCache.boneCouldNotBe", findBone));
             }
-            throw new VRCFBuilderException($"{findBone} bone isn't set in this avatar's rig");
+            throw new VRCFBuilderException(Tr("vrcfArmatureCache.boneIsnTSet", findBone));
         }
 
         private static int GetSkeletonIndex(SerializedObject so, HumanBodyBones humanoidIndex) {
@@ -138,10 +153,10 @@ namespace VF.Builder {
                 indexInBoneIndex = (int)humanoidIndex - (int)HumanBodyBones.RightThumbProximal;
                 boneIndexProp = "m_Avatar.m_Human.data.m_RightHand.data.m_HandBoneIndex";
             } else {
-                throw new VRCFBuilderException("Unknown bone index " + humanoidIndex);
+                throw new VRCFBuilderException(Tr("vrcfArmatureCache.unknownBoneIndex", humanoidIndex));
             }
 
-            var array = so.FindProperty(boneIndexProp);
+            using var array = so.FindProperty(boneIndexProp);
             if (array == null || !array.isArray) {
                 return -1;
             }
@@ -150,35 +165,48 @@ namespace VF.Builder {
                 return -1;
             }
 
-            return array.GetArrayElementAtIndex(indexInBoneIndex).intValue;
+            using var element = array.GetArrayElementAtIndex(indexInBoneIndex);
+            return element.intValue;
         }
 
         private static Dictionary<int,long> GetSkeletonIndexToBoneHash(SerializedObject so) {
             var output = new Dictionary<int, long>();
-            var boneHashArray = so.FindProperty("m_Avatar.m_Human.data.m_Skeleton.data.m_ID");
+            using var boneHashArray = so.FindProperty("m_Avatar.m_Human.data.m_Skeleton.data.m_ID");
             if (boneHashArray == null || !boneHashArray.isArray) {
-                throw new VRCFBuilderException("Bone hash array is missing");
+                throw new VRCFBuilderException(Tr("vrcfArmatureCache.boneHashArrayIs"));
             }
-            for (int i = 0; i < boneHashArray.arraySize; i++) {
-                output[i] = boneHashArray.GetArrayElementAtIndex(i).longValue;
+            var index = 0;
+            foreach (var element in boneHashArray.IterateArray()) {
+                output[index++] = element.longValue;
             }
             return output;
         }
 
         private static Dictionary<long,string> GetBoneHashToPath(SerializedObject so) {
-            var tosArray = so.FindProperty("m_TOS");
+            using var tosArray = so.FindProperty("m_TOS");
             if (tosArray == null || !tosArray.isArray) {
-                throw new VRCFBuilderException("TOS array is missing");
+                throw new VRCFBuilderException(Tr("vrcfArmatureCache.tosArrayIsMissing"));
             }
-            var output = new Dictionary<long, string>();
-            for (int i = 0; i < tosArray.arraySize; i++) {
-                var element = tosArray.GetArrayElementAtIndex(i);
-                if (element == null) continue;
-                var hashProp = element.FindPropertyRelative("first");
-                if (hashProp == null) continue;
-                var pathProp = element.FindPropertyRelative("second");
-                if (pathProp == null) continue;
-                output[hashProp.longValue] = pathProp.stringValue;
+            int count = tosArray.arraySize;
+            var output = new Dictionary<long, string>(count);
+            if (count == 0) return output;
+            // m_TOS contains (hash, path) pairs. Walk their fields in sequence so Unity
+            // can read a large rig without seeking back through the array for each bone.
+            using var field = tosArray.GetArrayElementAtIndex(0);
+            int pairDepth = field.depth;
+            bool valid = true;
+            for (int i = 0; i < count && valid; i++) {
+                long? hash = null;
+                string path = null;
+                valid = field.Next(true);
+                while (valid && field.depth > pairDepth) {
+                    switch (field.name) {
+                        case "first": hash = field.longValue; break;
+                        case "second": path = field.stringValue; break;
+                    }
+                    valid = field.Next(false);
+                }
+                if (hash.HasValue && path != null) output[hash.Value] = path;
             }
             return output;
         }
@@ -189,20 +217,14 @@ namespace VF.Builder {
                 .ToImmutableHashSet();
         }
 
-        public IReadOnlyDictionary<HumanBodyBones, VFGameObject> GetAllBones(
-            bool reverse = false
-        ) {
-            var output = new Dictionary<HumanBodyBones, VFGameObject>();
-            foreach (var snapshot in GetSnapshots(reverse)) {
-                foreach (var pair in snapshot.boneObjects) {
-                    if (pair.Value != null && !output.ContainsKey(pair.Key)) output[pair.Key] = pair.Value;
-                }
-            }
-            return output;
+        public IReadOnlyDictionary<HumanBodyBones, VFGameObject> GetAllBones() {
+            var current = GetSnapshot();
+            if (current == null) return ImmutableDictionary<HumanBodyBones, VFGameObject>.Empty;
+            return current.boneObjects.Where(pair => pair.Value != null).ToDictionary(pair => pair.Key, pair => pair.Value);
         }
 
         public bool IsNonEyeBoneParent(VFGameObject obj) {
-            return GetSnapshots().Any(snapshot => snapshot.nonEyeBoneParents.Contains(obj));
+            return GetSnapshot()?.nonEyeBoneParents.Contains(obj) == true;
         }
     }
 }

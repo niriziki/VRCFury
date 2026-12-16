@@ -1,7 +1,7 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEngine;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Utils;
@@ -16,6 +16,7 @@ namespace VF.Service {
     [VFService]
     internal class TrackingConflictResolverService {
         [VFAutowired] private readonly ControllersService controllers;
+        [VFAutowired] private readonly WorkLogService workLog;
         private VFAvatarController fx => controllers.GetFx();
         [VFAutowired] private readonly FrameTimeService frameTimeService;
         [VFAutowired] private readonly DbtLayerService dbtLayerService;
@@ -53,11 +54,24 @@ namespace VF.Service {
                 }
             }
 
-            var useMerger = whenCollected.Any() || inhibitors.GetKeys().Any() || usedOwners.Count > 1;
-            Debug.Log("Tracking Control Conflict Report:\n"
-                      + "Consumers (vrcf blink / visemes): " + (whenCollected.Any() ? "Yes" : "No")
-                      + "Inhibitors (vrcf actions affecting tracking control): " + (inhibitors.GetKeys().Any() ? "Yes" : "No")
-                      + "Tracking Control Contributors: " + usedOwners.Join(','));
+            var hasConsumers = whenCollected.Any();
+            var hasInhibitors = inhibitors.GetKeys().Any();
+            var useMerger = hasConsumers || hasInhibitors || usedOwners.Count > 1;
+            workLog.AddSection(
+                Tr("trackingConflictResolverService.trackingControlConflictReport"),
+                Tr(
+                    "trackingConflictResolverService.consumersVrcfBlinkVisemes",
+                    Tr(hasConsumers ? "trackingConflictResolverService.present" : "trackingConflictResolverService.absent"),
+                    Tr(hasInhibitors ? "trackingConflictResolverService.present" : "trackingConflictResolverService.absent"),
+                    usedOwners.Count > 0
+                        ? "\n" + usedOwners.OrderBy(owner => owner)
+                            .Select(owner => owner == LayerSourceService.VrcDefaultSource
+                                ? Tr("trackingConflictResolverService.vrcDefault")
+                                : owner)
+                            .Select(owner => $"* {owner}").Join('\n')
+                        : Tr("trackingConflictResolverService.noContributors")
+                )
+            );
             if (!useMerger) {
                 return;
             }

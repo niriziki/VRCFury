@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using UnityEditor;
@@ -13,28 +14,19 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, false);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.sceneDirtyLogger, priority = MenuItems.sceneDirtyLoggerPriority)]
-        private static void Click() {
+        internal static void Click() {
             var enabling = !Get();
             if (enabling) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "This will log to the console the cause for any time the scene is dirtied or an asset is saved.\n\n" +
-                    "Are you sure?",
-                    "Yes, enable logging",
-                    "Cancel"
+                    Tr("sceneDirtyLoggerMenuItem.warning"),
+                    Tr("sceneDirtyLoggerMenuItem.thisWillLogTo"),
+                    Tr("sceneDirtyLoggerMenuItem.yesEnableLogging"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
 
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.sceneDirtyLogger, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.sceneDirtyLogger, Get());
-            return true;
         }
 
         //
@@ -43,9 +35,11 @@ namespace VF.Menu {
 
         private static void Log(string msg) {
             Debug.LogWarning(
-                $"[VRCFury Scene Dirty Logger] {msg}"
-                + "\n\nRecent changes:\n" + string.Join("\n", RecentChanges)
-                + "\n"
+                Tr(
+                    "sceneDirtyLoggerMenuItem.vrcfurySceneDirtyLogger",
+                    msg,
+                    string.Join("\n", RecentChanges)
+                )
             );
         }
 
@@ -56,7 +50,7 @@ namespace VF.Menu {
             #pragma warning disable CS0162
             EditorSceneManager.sceneDirtied += scene => {
                 if (!Get()) return;
-                Log("Scene dirtied: " + scene.path);
+                Log(Tr("sceneDirtyLoggerMenuItem.sceneDirtied", scene.path));
             };
 
             Undo.postprocessModifications += mods => {
@@ -65,7 +59,7 @@ namespace VF.Menu {
                     var target = mod.currentValue?.target;
                     if (!IsSceneObject(target)) continue;
                     var path = mod.currentValue?.propertyPath;
-                    Remember($"Undo modification: {target} :: {path}");
+                    Remember(Tr("sceneDirtyLoggerMenuItem.undoModification", target, path));
                 }
                 return mods;
             };
@@ -73,7 +67,7 @@ namespace VF.Menu {
 #if UNITY_2020_2_OR_NEWER
             ObjectChangeEvents.changesPublished += (ref ObjectChangeEventStream stream) => {
                 if (!Get()) return;
-                Remember($"ObjectChangeEvents: {stream.length} changes");
+                Remember(Tr("sceneDirtyLoggerMenuItem.objectchangeeventsChanges", stream.length));
             };
 #endif
         }
@@ -81,7 +75,7 @@ namespace VF.Menu {
         public class Processor : UnityEditor.AssetModificationProcessor {
             private static string[] OnWillSaveAssets(string[] paths) {
                 if (!Get()) return paths;
-                Log("Assets saving:\n" + string.Join("\n", paths));
+                Log(Tr("processor.assetsSaving", string.Join("\n", paths)));
                 return paths;
             }
         }

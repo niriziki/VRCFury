@@ -1,10 +1,10 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using VF.Component;
 using VF.Exceptions;
-using VF.Hooks.UnityFixes;
 using VF.Injector;
 using VF.Inspector;
 using VF.Utils;
@@ -29,7 +29,8 @@ namespace VF.Builder.Haptics {
             injector.ImportScan(typeof(VFServiceAttribute));
             var plugBaker = injector.GetService<VRCFuryHapticPlugBaker>();
             var socketBaker = injector.GetService<VRCFuryHapticSocketBaker>();
-            var saveSession = new SaveAssetsSession("SPS");
+            var workLog = injector.GetService<WorkLogService>();
+            var saveSession = new SaveAssetsSession("SPS", workLog.RecordSavedAsset);
 
             foreach (var socket in sockets) {
                 try {
@@ -41,7 +42,10 @@ namespace VF.Builder.Haptics {
                     }
                     VRCFuryHideGizmoUnlessSelectedExtensions.Hide(result.bakeRoot);
                 } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build SPS Socket: {socket.owner().GetDebugPath()}", e);
+                    throw new ExceptionWithCause(Tr(
+                        "spsDetachedBakeAndSave.failedToBuildSps2",
+                        socket.owner().GetDebugPath()
+                    ), e);
                 } finally {
                     UnityEngine.Object.DestroyImmediate(socket);
                 }
@@ -52,7 +56,6 @@ namespace VF.Builder.Haptics {
                     var result = plugBaker.Bake(plug);
                     onPlugBaked?.Invoke(plug, result);
                     injector.GetService<SpsChannelsService>().Apply(result.channelContacts);
-                    Unity6RendererFixHook.Register(result.bakeRoot);
                     foreach (var component in result.bakeRoot.GetComponentsInSelfAndChildren<UnityEngine.Component>()) {
                         saveSession.SaveAssetAndChildren(component);
                     }
@@ -61,13 +64,14 @@ namespace VF.Builder.Haptics {
                     }
                     VRCFuryHideGizmoUnlessSelectedExtensions.Hide(result.bakeRoot);
                 } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build SPS Plug: {plug.owner().GetDebugPath()}", e);
+                    throw new ExceptionWithCause(Tr("spsDetachedBakeAndSave.failedToBuildSps", plug.owner().GetDebugPath()), e);
                 } finally {
                     UnityEngine.Object.DestroyImmediate(plug);
                 }
             }
 
-            saveSession.Finish();
+            saveSession.FlushAssets();
+            workLog.Write(saveSession.OutputDir);
         }
     }
 }

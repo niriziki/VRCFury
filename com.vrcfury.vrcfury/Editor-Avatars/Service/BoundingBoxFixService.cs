@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using static VF.Localization.VFLocale;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using VF.Builder;
@@ -13,6 +14,7 @@ namespace VF.Service {
     internal class BoundingBoxFixService {
         private const float MaxStepSizeInMeters = 1f;
         [VFAutowired] private readonly GlobalsService globals;
+        [VFAutowired] private readonly WorkLogService workLog;
         private VFGameObject avatarObject => globals.avatarObject;
 
         [FeatureBuilderAction(FeatureOrder.BoundingBoxFix)]
@@ -20,23 +22,38 @@ namespace VF.Service {
             if (!BoundingBoxMenuItem.Get()) return;
 
             // The VRCSDK only counts bounds if the renderer has a mesh assigned
-            var renderers = avatarObject.GetComponentsInSelfAndChildren<Renderer>()
-                .Where(r => r.GetMesh() != null)
-                .ToList();
+            var allRenderers = avatarObject.GetComponentsInSelfAndChildren<Renderer>()
+                .Where(r => r is MeshRenderer || r is SkinnedMeshRenderer)
+                .ToArray();
+            var renderers = allRenderers
+                .Where(r => r.GetAssignedMesh() != null)
+                .Select(renderer => (renderer, before: renderer.bounds))
+                .ToArray();
 
-            DebugLargestBox(renderers);
-
-            foreach (var skin in renderers.OfType<SkinnedMeshRenderer>()) {
-                AdjustBoundingBox(skin);
+            foreach (var (renderer, _) in renderers) {
+                if (renderer is SkinnedMeshRenderer skin) AdjustBoundingBox(skin, allRenderers);
             }
+
+            ReportBounds(renderers);
         }
 
-        private void DebugLargestBox(IList<Renderer> renderers) {
+        private void ReportBounds(IList<(Renderer renderer, Bounds before)> renderers) {
+            if (renderers.Count == 0) return;
+
             float maxLinear = 0;
             Renderer maxRenderer = null;
-            foreach (var renderer in renderers) {
-                var bounds = renderer.bounds;
-                bounds.Encapsulate(avatarObject.worldPosition);
+            var lines = new List<string>();
+            var avatarPosition = avatarObject.worldPosition;
+            foreach (var (renderer, before) in renderers) {
+                lines.Add($"* {renderer.owner().GetPath(avatarObject, true)}");
+                lines.Add(Tr("boundingBoxFixService.before", FormatBounds(before, avatarPosition)));
+                lines.Add(Tr(
+                    "boundingBoxFixService.after",
+                    FormatBounds(renderer.bounds, avatarPosition)
+                ));
+
+                var bounds = before;
+                bounds.Encapsulate(avatarPosition);
                 var extents = bounds.extents;
                 var linear = extents.x + extents.y + extents.z;
                 if (linear > maxLinear) {
@@ -45,25 +62,37 @@ namespace VF.Service {
                 }
             }
 
-            if (maxRenderer != null) {
-                Debug.Log($"Largest renderer is {maxRenderer.owner().GetPath(avatarObject)} with linear size of {maxLinear}");
-            }
+            var summary = maxRenderer != null
+                ? Tr(
+                    "boundingBoxFixService.largestRendererBeforeAdjustment",
+                    maxRenderer.owner().GetPath(avatarObject, true),
+                    maxLinear
+                )
+                : "";
+            workLog.AddSection(
+                Tr("boundingBoxFixService.boundingBoxReport"),
+                Tr("boundingBoxFixService.boundsInWorldAxes", summary, lines.Join('\n'))
+            );
         }
 
-        private void AdjustBoundingBox(Renderer renderer) {
-            if (renderer == null) return;
+        private static string FormatBounds(Bounds bounds, Vector3 avatarPosition) =>
+            Tr(
+                "boundingBoxFixService.centerSize",
+                (bounds.center - avatarPosition).ToString("G6"),
+                bounds.size.ToString("G6")
+            );
 
+        private void AdjustBoundingBox(SkinnedMeshRenderer renderer, Renderer[] allRenderers) {
             var usesLights = renderer.sharedMaterials.Any(mat =>
                 DpsUtils.IsDps(mat) || TpsUtils.IsTps(mat));
             if (usesLights) return;
 
-            if (renderer is SkinnedMeshRenderer skin) {
-                skin.updateWhenOffscreen = false;
-                skin.Dirty();
-            }
+            renderer.updateWhenOffscreen = false;
+            renderer.Dirty();
 
-            var startBounds = CalculateFullBounds(avatarObject);
-            var root = renderer.GetRootBone();
+            var startBounds = new Bounds(avatarObject.worldPosition, Vector3.zero);
+            foreach (var other in allRenderers) startBounds.Encapsulate(other.bounds);
+            var rootScale = renderer.GetRootBone().worldScale;
             var currentBounds = renderer.GetLocalBounds();
 
             void ModifyBounds(float sideX = 0, float sideY = 0, float sideZ = 0) {
@@ -93,9 +122,9 @@ namespace VF.Service {
             var minStepInMeters = 0.01f;
             var stepSizeInMeters = Mathf.Min(GetMaxSize(startBounds), MaxStepSizeInMeters);
             while (stepSizeInMeters >= minStepInMeters) {
-                var stepX = GetLocalStep(stepSizeInMeters, root.worldScale.x);
-                var stepY = GetLocalStep(stepSizeInMeters, root.worldScale.y);
-                var stepZ = GetLocalStep(stepSizeInMeters, root.worldScale.z);
+                var stepX = GetLocalStep(stepSizeInMeters, rootScale.x);
+                var stepY = GetLocalStep(stepSizeInMeters, rootScale.y);
+                var stepZ = GetLocalStep(stepSizeInMeters, rootScale.z);
                 ModifyBounds(sideX: -stepX);
                 ModifyBounds(sideX: stepX);
                 ModifyBounds(sideY: -stepY);
@@ -104,16 +133,6 @@ namespace VF.Service {
                 ModifyBounds(sideZ: stepZ);
                 stepSizeInMeters /= 2;
             }
-        }
-
-        private static Bounds CalculateFullBounds(VFGameObject avatarObject) {
-            var bounds = new Bounds(avatarObject.worldPosition, Vector3.zero);
-            foreach (var renderer in avatarObject.GetComponentsInSelfAndChildren<Renderer>()) {
-                if (renderer is MeshRenderer || renderer is SkinnedMeshRenderer) {
-                    bounds.Encapsulate(renderer.bounds);
-                }
-            }
-            return bounds;
         }
 
         private static float GetLocalStep(float worldStep, float scale) {

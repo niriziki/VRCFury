@@ -1,6 +1,6 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using JetBrains.Annotations;
 using UnityEditor.Animations;
@@ -24,30 +24,41 @@ namespace VF.Utils.Controller {
             };
         }
 
-        private VFController(
-            AnimatorController ctrl,
-            VFLoadContext context
-        ) : this() {
-            InitFromRaw(ctrl, context);
-        }
-
-        protected VFController(VFController source) {
+        protected VFController(VFController source, bool takeOwnership = false) {
             if (source == null) throw new ArgumentNullException(nameof(source));
             _name = source._name;
             sourceAsset = source.sourceAsset;
             workLog.AddRange(source.workLog);
+            if (takeOwnership) {
+                _layers = source._layers;
+                source._layers = new List<VFLayer>();
+                foreach (var layer in _layers) layer?.ReassignController(this);
+                foreach (var parameter in source.parametersByName.Values) AddOrMergeParam(parameter);
+                source.parametersByName.Clear();
+                return;
+            }
             SetParameters(source.parameters.Select(p => p.Clone(this)));
             var context = new VFCloneContext();
             _layers = source._layers.Select(layer => layer?.Clone(this, context)).ToList();
         }
 
-        private void InitFromRaw(AnimatorController ctrl, VFLoadContext context) {
+        /**
+         * Drops invalid parameter types, which can break the VRChat mirror clone.
+         * https://feedback.vrchat.com/bug-reports/p/invalid-parameter-type-within-a-controller-breaks-mirror-clone-and-spams-output
+         */
+        private VFController(
+            AnimatorController ctrl,
+            AnimatorControllerParameter[] rawParameters,
+            VFLoadContext context
+        ) {
             if (ctrl == null) throw new ArgumentNullException(nameof(ctrl));
             _name = ctrl.name;
             sourceAsset = ctrl;
             // Ignore invalid declarations before resolving duplicate names; the first valid entry wins.
-            SetParameters(ctrl.parameters.Where(p => p.name != null && VRCFEnumUtils.IsValid(p.type))
-                .GroupBy(p => p.name).Select(group => VFAParam.Load(group.First())));
+            foreach (var parameter in rawParameters) {
+                if (parameter.name == null || !VRCFEnumUtils.IsValid(parameter.type)) continue;
+                if (!parametersByName.ContainsKey(parameter.name)) AddOrMergeParam(VFAParam.Load(parameter));
+            }
             var rawLayers = ctrl.layers;
             _layers = Enumerable.Repeat<VFLayer>(null, rawLayers.Length).ToList();
             var loading = new HashSet<int>();
@@ -209,7 +220,12 @@ namespace VF.Utils.Controller {
          */
         public void TakeOwnershipOf(VFController other, bool putOnTop = false, bool prefix = true) {
             WorkLog(
-                $"Merged in {other.GetLayers().Count} layers and {other.parameters.Length} parameters from controller {(other.GetSourceAsset()?.GetPathAndName() ?? "(generated)")}"
+                Tr(
+                    "vfController.mergedInLayersAnd",
+                    other.GetLayers().Count,
+                    other.parameters.Length,
+                    other.GetSourceAsset()?.GetPathAndName() ?? Tr("objectExtensions.generated")
+                )
             );
             var movedLayers = other._layers.ToList();
 
@@ -323,14 +339,15 @@ namespace VF.Utils.Controller {
                 return current;
             };
 
-            var output = new VFController(ac, context);
+            var rawParameters = ac.parameters;
+            var output = new VFController(ac, rawParameters, context);
             output.FixNullStateMachines();
             output.FixBadTransitions();
 
             output.RemoveDuplicateStateMachines();
 
             output.FixLayer0Weight();
-            var firstFloat = ac.parameters.FirstOrDefault(p => p.name != null && p.type == AnimatorControllerParameterType.Float)?.name;
+            var firstFloat = rawParameters.FirstOrDefault(p => p.name != null && p.type == AnimatorControllerParameterType.Float)?.name;
             output.RemoveWrongParamTypes(firstFloat);
             return output;
         }
@@ -338,10 +355,12 @@ namespace VF.Utils.Controller {
         public AnimatorController Save(
             VFGameObject bindingRoot,
             SaveAssetsSession saveSession,
-            bool reuseSourceAssets = true
+            bool reuseSourceAssets = true,
+            Action<VFClip, string> reportBindingChange = null,
+            bool allowSeparateClipFile = true
         ) {
             if (bindingRoot == null) throw new ArgumentNullException(nameof(bindingRoot));
-            var context = new VFSaveContext(bindingRoot, reuseSourceAssets);
+            var context = new VFSaveContext(bindingRoot, reuseSourceAssets) { ReportBindingChange = reportBindingChange };
 
             var finalizedRaw = new AnimatorController();
             finalizedRaw.name = _name;
@@ -355,7 +374,9 @@ namespace VF.Utils.Controller {
             saveSession.SaveControllerAndChildren(
                 finalizedRaw,
                 context.NewAssets,
-                context.OtherAssets
+                context.OtherAssets,
+                context.NewClipKeyCount,
+                allowSeparateClipFile
             );
             return finalizedRaw;
         }
@@ -464,11 +485,12 @@ namespace VF.Utils.Controller {
 
             // Parameter Animations
             if (includeWrites) {
+                var rewrite = AnimationRewriter.RewriteBinding(
+                    binding => binding.WithPropertyName(RewriteParamName(binding.propertyName)),
+                    binding => binding.GetPropType() == EditorCurveBindingType.Aap
+                );
                 foreach (var clip in GetClips(affectsLayers)) {
-                    clip.Rewrite(AnimationRewriter.RewriteBinding(binding => {
-                        if (binding.GetPropType() != EditorCurveBindingType.Aap) return binding;
-                        return binding.WithPropertyName(RewriteParamName(binding.propertyName));
-                    }));
+                    clip.Rewrite(rewrite);
                 }
             }
 
@@ -490,23 +512,12 @@ namespace VF.Utils.Controller {
             return new VFController(this);
         }
 
-        private IEnumerable<VFMotion> GetMotions(IEnumerable<VFLayer> layerList = null) {
-            return (layerList ?? layers)
-                .SelectMany(layer => layer.allStates)
-                .Select(state => state.motion)
-                .Where(motion => motion != null);
-        }
-
         public IEnumerable<VFClip> GetClips(IEnumerable<VFLayer> layerList = null) {
-            return GetMotions(layerList)
-                .SelectMany(motion => new AnimatorIterator.Clips().From(motion))
-                .Distinct();
+            foreach (var clip in new AnimatorIterator.Clips().From(layerList ?? layers)) yield return clip;
         }
 
         public IEnumerable<VFTree> GetTrees(IEnumerable<VFLayer> layerList = null) {
-            return GetMotions(layerList)
-                .SelectMany(motion => new AnimatorIterator.Trees().From(motion))
-                .Distinct();
+            foreach (var tree in new AnimatorIterator.Trees().From(layerList ?? layers)) yield return tree;
         }
 
         public void RemoveWrongParamTypes([CanBeNull] string firstFloat) {
@@ -523,8 +534,7 @@ namespace VF.Utils.Controller {
                 threshold = 0,
             };
 
-            var paramTypes = parameters
-                .ToImmutableDictionary(p => p.name, p => p.type);
+            var paramTypes = parametersByName.Values.ToDictionary(p => p.name, p => p.type);
             foreach (var layer in GetLayers()) {
                 layer.RewriteConditions(condition => {
                     var mode = condition.mode;
@@ -614,12 +624,10 @@ namespace VF.Utils.Controller {
                 }
             }
 
-            Rewrite(AnimationRewriter.RewriteBinding(binding => {
-                if (binding.GetPropType() == EditorCurveBindingType.Aap && !IsFloat(binding.propertyName)) {
-                    return null;
-                }
-                return binding;
-            }));
+            bool RemoveBinding(VFBinding binding) =>
+                binding.GetPropType() == EditorCurveBindingType.Aap && !IsFloat(binding.propertyName);
+            foreach (var clip in GetClips()) clip.RemoveBindings(RemoveBinding);
+            onRewriteClips?.Invoke(this, AnimationRewriter.RewriteBinding(binding => RemoveBinding(binding) ? null : binding));
         }
 
         /**
@@ -664,10 +672,8 @@ namespace VF.Utils.Controller {
                     UpgradeType(state.cycleOffsetParameter, AnimatorControllerParameterType.Float);
             }
             foreach (var clip in GetClips()) {
-                foreach (var binding in clip.GetFloatBindings()) {
-                    if (binding.GetPropType() == EditorCurveBindingType.Aap) {
-                        UpgradeType(binding.propertyName, AnimatorControllerParameterType.Float);
-                    }
+                foreach (var name in clip.GetAnimatedParameters()) {
+                    UpgradeType(name, AnimatorControllerParameterType.Float);
                 }
             }
 

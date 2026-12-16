@@ -16,20 +16,18 @@ namespace VF.Utils {
             }
 
             var changed = false;
-            var serialized = new SerializedObject(obj);
-            foreach (var prop in serialized.IterateFast()) {
-                if (prop.propertyType == SerializedPropertyType.ObjectReference) {
-                    var value = prop.GetObjectReferenceValueSafe();
-                    if (value != null) {
-                        void Set(Object v) {
-                            if (value != v) {
-                                value = v;
-                                changed = true;
-                                prop.objectReferenceValue = v;
-                            }
+            using var serialized = new SerializedObject(obj);
+            foreach (var prop in serialized.IterateFast(SerializedPropertyType.ObjectReference)) {
+                var value = prop.GetObjectReferenceValueSafe();
+                if (value != null) {
+                    void Set(Object v) {
+                        if (value != v) {
+                            value = v;
+                            changed = true;
+                            prop.objectReferenceValue = v;
                         }
-                        each(prop.propertyPath, value, Set);
                     }
+                    each(prop.propertyPath, value, Set);
                 }
             }
 

@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using UnityEditor;
 using VF.Utils;
 
@@ -9,27 +10,17 @@ namespace VF.Menu {
             return EditorPrefs.GetBool(EditorPref, true);
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.boundingBoxFix, priority = MenuItems.boundingBoxFixPriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Disabling this option will prevent VRCFury from adjusting small bounding boxes." +
-                    " This may cause small props on your avatar (like hair) to unexpectedly disappear for users at certain angles." +
-                    " Are you sure you want to continue?",
-                    "Yes, small props may break at certain angles",
-                    "Cancel"
+                    Tr("boundingBoxMenuItem.warning"),
+                    Tr("boundingBoxMenuItem.disablingThisOptionWill"),
+                    Tr("boundingBoxMenuItem.yesSmallPropsMay"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.boundingBoxFix, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.boundingBoxFix, Get());
-            return true;
         }
     }
 }

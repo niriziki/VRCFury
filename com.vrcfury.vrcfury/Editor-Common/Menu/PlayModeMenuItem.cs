@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using UnityEditor;
 using VF.Utils;
 
@@ -9,25 +10,17 @@ namespace VF.Menu {
             return true; // SPS-NDMF: no menu toggles this, so the value upstream VRCFury left in EditorPrefs is not applied
         }
 
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.playMode, priority = MenuItems.playModePriority)]
-        private static void Click() {
+        internal static void Click() {
             if (Get()) {
                 var ok = DialogUtils.DisplayDialog(
-                    "Warning",
-                    "Disabling this option will cause VRCFury-added features to not function AT ALL while in play mode. Are you sure you want to continue?",
-                    "Yes, do not run VRCFury in play mode",
-                    "Cancel"
+                    Tr("playModeMenuItem.warning"),
+                    Tr("playModeMenuItem.disablingThisOptionWill"),
+                    Tr("playModeMenuItem.yesDoNotRun"),
+                    Tr("common.cancel")
                 );
                 if (!ok) return;
             }
             EditorPrefs.SetBool(EditorPref, !Get());
-        }
-
-        [MenuItem(MenuItems.playMode, true)]
-        private static bool Validate() {
-            UnityEditor.Menu.SetChecked(MenuItems.playMode, Get());
-            return true;
         }
     }
 }

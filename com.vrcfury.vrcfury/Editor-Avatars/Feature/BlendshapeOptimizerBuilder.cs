@@ -1,7 +1,9 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.InteropServices;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -17,10 +19,16 @@ using VRC.SDK3.Avatars.Components;
 using VRC.SDKBase;
 
 namespace VF.Feature {
-    [FeatureTitle("Blendshape Optimizer")]
+    [FeatureTitle("blendshapeOptimizerBuilder.title")]
     [FeatureOnlyOneAllowed]
     [FeatureRootOnly]
     internal class BlendshapeOptimizerBuilder : FeatureBuilder<BlendshapeOptimizer> {
+        // Position tolerance is a fraction of the mesh's longest dimension.
+        private const float TinyPositionFraction = 0.0001f;
+        private const float TinyNormalDelta = 0.0001f;
+        // Check a few evenly spaced vertices first to reject large shapes before scanning for their peaks.
+        private const int TinyProbeVertexStride = 64;
+
         [VFAutowired] private readonly VFGameObject avatarObject;
         [VFAutowired] private readonly VRCAvatarDescriptor avatar;
         [VFAutowired] private readonly ControllersService controllers;
@@ -31,34 +39,34 @@ namespace VF.Feature {
         public static VisualElement Editor() {
             var content = new VisualElement();
             content.Add(VRCFuryEditorUtils.Info(
-                "This feature will automatically bake all non-animated blendshapes into the mesh," +
-                " saving VRAM for free!"
+                Tr("blendshapeOptimizerBuilder.thisFeatureSavesVram")
             ));
             return content;
         }
 
         [FeatureBuilderAction(FeatureOrder.BlendshapeOptimizer)]
         public void Apply() {
-            var keepMmdShapes = globals.allFeaturesInRun.Any(f => f is MmdCompatibility);
-            var blendshapeCurves = new Lazy<ICollection<(VFBinding, AnimationCurve)>>(() =>
+            var keepMmdShapes = globals.allBuildersInRun.Any(builder => builder is MmdCompatibilityBuilder);
+            var blendshapeCurves = new Lazy<ILookup<VFGameObject, (VFBinding, AnimationCurve)>>(() =>
                 controllers.GetAllUsedControllers()
                     .SelectMany(GetBlendshapeCurves)
                     .Concat(animators.GetSubControllers().SelectMany(pair => GetBlendshapeCurves(pair.controller)))
-                    .ToList()
+                    .ToLookup(pair => pair.binding.target)
             );
 
-            var logOutput = "";
             foreach (var skin in avatarObject.GetComponentsInSelfAndChildren<SkinnedMeshRenderer>()) {
-                var mesh = skin.GetMesh();
+                var mesh = skin.GetMeshForReading();
                 if (mesh == null) continue;
                 var blendshapeCount = mesh.blendShapeCount;
                 if (blendshapeCount == 0) continue;
                 var path = skin.owner().GetPath(avatarObject);
 
-                // will print with ┬─ at the start, for nicer viewing in the console
-                logOutput += $"\n\u252c\u2500 Optimizing {path}\n";
-
-                var animatedBlendshapes = CollectAnimatedBlendshapesForMesh(skin, blendshapeCurves);
+                var animatedBlendshapes = CollectAnimatedBlendshapesForMesh(skin, blendshapeCurves.Value[skin.owner()]);
+                var legacyVisemes = avatar.VisemeSkinnedMesh == skin
+                    && avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape
+                    ? avatar.VisemeBlendShapes ?? Array.Empty<string>()
+                    : Array.Empty<string>();
+                animatedBlendshapes.UnionWith(legacyVisemes);
 
                 bool ShouldKeepName(string name) {
                     if (animatedBlendshapes.Contains(name)) return true;
@@ -66,160 +74,194 @@ namespace VF.Feature {
                     return false;
                 }
 
-                var blendshapeIdsToKeep = Enumerable.Range(0, blendshapeCount)
+                var animatedBlendshapeIds = Enumerable.Range(0, blendshapeCount)
                     .Where(id => ShouldKeepName(mesh.GetBlendShapeName(id)))
                     .ToImmutableHashSet();
 
-                if (blendshapeIdsToKeep.Count == blendshapeCount) {
-                    continue;
-                }
-
-                var savedWeights = Enumerable.Range(0, blendshapeCount)
-                    .Select(skin.GetBlendShapeWeight).ToArray();
-
-                var savedBlendshapes = Enumerable.Range(0, blendshapeCount)
-                    .Select(id => new SavedBlendshape(mesh, id, blendshapeIdsToKeep.Contains(id) || savedWeights[id] != 0))
-                    .ToArray();
-
-                mesh = skin.GetMutableMesh("Needed to remove blendshapes for blendshape optimizer");
-                mesh.ClearBlendShapes();
-
-                for (var id = 0; id < blendshapeCount; id++) {
-                    var savedBlendshape = savedBlendshapes[id];
-                    var keep = blendshapeIdsToKeep.Contains(id);
-
-                    string logOutputDetail;
-                    if (keep) {
-                        savedBlendshape.SaveTo(mesh, out logOutputDetail);
-                    } else {
-                        savedBlendshape.BakeTo(mesh, savedWeights[id], out logOutputDetail);
+                var frames = new FrameBuffer(mesh.vertexCount);
+                var tinyShapes = new Dictionary<int, string>();
+                if (animatedBlendshapeIds.Count > 0) {
+                    var meshSize = GetMeshSize(mesh);
+                    var tolerance = meshSize * TinyPositionFraction;
+                    var toleranceSq = tolerance * tolerance;
+                    foreach (var id in animatedBlendshapeIds) {
+                        if (!frames.HasOnlyTinyChanges(mesh, id, toleranceSq, out var peak)) continue;
+                        var fraction = meshSize > 0 ? peak.position / meshSize : 0;
+                        tinyShapes[id] = FormattableString.Invariant($"peak position {peak.position:G4} mesh units ({fraction:G4} of mesh size), normal {peak.normal:G4}");
                     }
-                    // add ├ and └ for nicer looking log output
-                    logOutput += (id != blendshapeCount-1 ? "\u251c" : "\u2514") + logOutputDetail;
                 }
+                if (animatedBlendshapeIds.Count == blendshapeCount && tinyShapes.Count == 0) continue;
+
+                var savedWeights = Enumerable.Range(0, blendshapeCount).Select(skin.GetBlendShapeWeight).ToArray();
+                var source = mesh;
+                mesh = skin.GetMutableMesh(
+                    Tr(
+                        "blendshapeOptimizerBuilder.removedUnanimatedBlendshapesAnd",
+                        blendshapeCount - animatedBlendshapeIds.Count,
+                        tinyShapes.Count
+                    ),
+                    forceClone: true
+                );
+                mesh.ClearBlendShapes();
+                var shapesToBake = new List<int>();
+                Vector3[] emptyDeltas = null;
+                for (var id = 0; id < blendshapeCount; id++) {
+                    var name = source.GetBlendShapeName(id);
+                    if (tinyShapes.TryGetValue(id, out var deltas)) {
+                        if (legacyVisemes.Contains(name)) {
+                            // An empty frame keeps the slot valid. VRChat disables legacy lip sync if any viseme is missing.
+                            emptyDeltas ??= new Vector3[mesh.vertexCount];
+                            mesh.AddBlendShapeFrame(name, 100, emptyDeltas, null, null);
+                            mesh.WorkLog(Tr("blendshapeOptimizerBuilder.clearedDeltasForLegacy", name, deltas));
+                        } else {
+                            mesh.WorkLog(Tr("blendshapeOptimizerBuilder.removed", name, deltas));
+                        }
+                    } else if (animatedBlendshapeIds.Contains(id)) {
+                        frames.CopyShape(source, id, mesh);
+                    } else {
+                        // Shapes with negative frame weights can contribute at renderer weight zero.
+                        if (savedWeights[id] != 0 || source.GetBlendShapeFrameWeight(id, 0) <= 0) shapesToBake.Add(id);
+                        mesh.WorkLog(Tr(
+                            "blendshapeOptimizerBuilder.removedUnanimatedAtWeight",
+                            name,
+                            savedWeights[id]
+                        ));
+                    }
+                }
+                if (shapesToBake.Count > 0) BakeShapes(source, mesh, frames, shapesToBake, savedWeights);
                 mesh.Dirty();
 
-                var newId = 0;
-                for (var id = 0; id < blendshapeCount; id++) {
-                    var keep = blendshapeIdsToKeep.Contains(id);
-                    if (keep) {
-                        skin.SetBlendShapeWeight(newId, savedWeights[id]);
-                        if (avatar.customEyeLookSettings.eyelidsSkinnedMesh == skin) {
-                            for (var i = 0; i < avatar.customEyeLookSettings.eyelidsBlendshapes.Length; i++) {
-                                if (avatar.customEyeLookSettings.eyelidsBlendshapes[i] == id) {
-                                    avatar.customEyeLookSettings.eyelidsBlendshapes[i] = newId;
-                                    avatar.Dirty();
-                                }
-                            }
+                for (var id = 0; id < mesh.blendShapeCount; id++) {
+                    var originalId = source.GetBlendShapeIndex(mesh.GetBlendShapeName(id));
+                    skin.SetBlendShapeWeight(id, savedWeights[originalId]);
+                }
+                if (avatar.customEyeLookSettings.eyelidsSkinnedMesh == skin) {
+                    var eyelids = avatar.customEyeLookSettings.eyelidsBlendshapes;
+                    for (var i = 0; i < eyelids.Length; i++) {
+                        var id = eyelids[i];
+                        if (id < 0 || id >= blendshapeCount) continue;
+                        eyelids[i] = mesh.GetBlendShapeIndex(source.GetBlendShapeName(id));
+                        if (eyelids[i] != id) avatar.Dirty();
+                    }
+                }
+            }
+        }
+
+        private static float GetMeshSize(Mesh mesh) {
+            var vertices = mesh.vertices;
+            if (vertices.Length == 0) return 0;
+            var size = GeometryUtility.CalculateBounds(vertices, Matrix4x4.identity).size;
+            return Mathf.Max(size.x, size.y, size.z);
+        }
+
+        private class FrameBuffer {
+            private const int BlockSize = 256;
+            private static readonly Vector3[] zeroBlock = new Vector3[BlockSize];
+            private readonly Vector3[] positions;
+            private readonly Vector3[] normals;
+            private readonly Vector3[] tangents;
+
+            public FrameBuffer(int vertexCount) {
+                positions = new Vector3[vertexCount];
+                normals = new Vector3[vertexCount];
+                tangents = new Vector3[vertexCount];
+            }
+
+            public bool HasOnlyTinyChanges(
+                Mesh mesh,
+                int id,
+                float positionToleranceSquared,
+                out (float position, float normal) peak
+            ) {
+                peak = default;
+                const float normalToleranceSquared = TinyNormalDelta * TinyNormalDelta;
+                for (var frame = 0; frame < mesh.GetBlendShapeFrameCount(id); frame++) {
+                    mesh.GetBlendShapeFrameVertices(id, frame, positions, normals, null);
+                    for (var i = 0; i < positions.Length; i += TinyProbeVertexStride) {
+                        if (!(positions[i].sqrMagnitude <= positionToleranceSquared
+                              && normals[i].sqrMagnitude <= normalToleranceSquared)) return false;
+                    }
+                    // Most expressions move only a small part of the mesh. A block of exact
+                    // zero deltas cannot change either peak.
+                    for (int start = 0; start < positions.Length; start += BlockSize) {
+                        int count = Math.Min(BlockSize, positions.Length - start);
+                        var zeros = MemoryMarshal.AsBytes(zeroBlock.AsSpan(0, count));
+                        if (MemoryMarshal.AsBytes(positions.AsSpan(start, count)).SequenceEqual(zeros)
+                            && MemoryMarshal.AsBytes(normals.AsSpan(start, count)).SequenceEqual(zeros)) continue;
+                        for (int i = start; i < start + count; i++) {
+                            var p = positions[i].sqrMagnitude;
+                            var n = normals[i].sqrMagnitude;
+                            if (!(p <= positionToleranceSquared && n <= normalToleranceSquared)) return false;
+                            peak.position = Mathf.Max(peak.position, p);
+                            peak.normal = Mathf.Max(peak.normal, n);
                         }
-                        newId++;
                     }
                 }
-            }
-            Debug.Log($"Blendshape Optimizer Actions:\n{logOutput}");
-        }
-
-        private class SavedBlendshape {
-            private readonly string name;
-            private readonly List<Tuple<float, Vector3[], Vector3[], Vector3[]>> frames
-                = new List<Tuple<float, Vector3[], Vector3[], Vector3[]>>();
-            public SavedBlendshape(Mesh mesh, int id, bool saveFrames) {
-                name = mesh.GetBlendShapeName(id);
-                // Discarded zero-weight shapes do not contribute to the mesh.
-                if (!saveFrames) return;
-                for (var i = 0; i < mesh.GetBlendShapeFrameCount(id); i++) {
-                    var weight = mesh.GetBlendShapeFrameWeight(id, i);
-                    var v = new Vector3[mesh.vertexCount];
-                    var n = new Vector3[mesh.vertexCount];
-                    var t = new Vector3[mesh.vertexCount];
-                    mesh.GetBlendShapeFrameVertices(id, i, v, n, t);
-                    frames.Add(Tuple.Create(weight, v, n, t));
-                }
+                peak = (Mathf.Sqrt(peak.position), Mathf.Sqrt(peak.normal));
+                return true;
             }
 
-            public void SaveTo(Mesh mesh, out string logOutputDetail) {
-                logOutputDetail = $"Keeping BlendShape \"{name}\"\n";
-                foreach (var (w, v, n, t) in frames) {
-                    mesh.AddBlendShapeFrame(name, w, v, n, t);
+            public void CopyShape(Mesh source, int id, Mesh destination) {
+                var name = source.GetBlendShapeName(id);
+                for (var frame = 0; frame < source.GetBlendShapeFrameCount(id); frame++) {
+                    source.GetBlendShapeFrameVertices(id, frame, positions, normals, tangents);
+                    destination.AddBlendShapeFrame(
+                        name,
+                        source.GetBlendShapeFrameWeight(id, frame),
+                        positions,
+                        normals,
+                        tangents
+                    );
                 }
-            }
-
-            public void BakeTo(Mesh mesh, float weight100, out string logOutputDetail) {
-                logOutputDetail = $"Baking BlendShape \"{name}\" into mesh at weight {weight100}, as weight is not animated\n";
-                // TODO: Is this how multiple frames work?
-                if (frames.Count == 0 || weight100 == 0) {
-                    return;
-                }
-                var lastFrame = frames[frames.Count - 1];
-                if (frames.Count == 1 || weight100 < 0 || weight100 >= lastFrame.Item1) {
-                    var (_, dv, dn, dt) = lastFrame;
-                    BakeTo(mesh, dv, dn, dt, weight100);
-                } else {
-                    var beforeFrame = Enumerable
-                        .Range(0, frames.Count)
-                        .First(frame => frame == frames.Count || weight100 <= frames.Count);
-                    if (beforeFrame == 0) {
-                        var (fw, fv, fn, ft) = frames[0];
-                        BakeTo(mesh, fv, fn, ft, weight100 / fw);
-                    } else {
-                        var (fw1, fv1, fn1, ft1) = frames[beforeFrame-1];
-                        var (fw2, fv2, fn2, ft2) = frames[beforeFrame];
-                        var fraction = (weight100 - fw1) / (fw2 - fw1);
-                        var dv = Enumerable.Zip(fv1, fv2, (a, b) => a + (b - a) * fraction).ToArray();
-                        var dn = Enumerable.Zip(fn1, fn2, (a, b) => a + (b - a) * fraction).ToArray();
-                        var dt = Enumerable.Zip(ft1, ft2, (a, b) => a + (b - a) * fraction).ToArray();
-                        BakeTo(mesh, dv, dn, dt);
-                    }
-                }
-            }
-
-            private static void BakeTo(Mesh mesh, Vector3[] dv, Vector3[] dn, Vector3[] dt, float weight100 = 100) {
-                var verts = mesh.vertices;
-                var normals = mesh.normals;
-                var tangents = mesh.tangents;
-                for (var i = 0; i < verts.Length && i < dv.Length; i++) {
-                    verts[i] += dv[i] * (weight100 / 100);
-                }
-                for (var i = 0; i < normals.Length && i < dn.Length; i++) {
-                    normals[i] += dn[i] * (weight100 / 100);
-                }
-                for (var i = 0; i < tangents.Length && i < dt.Length; i++) {
-                    var d = dt[i] * (weight100 / 100);
-                    tangents[i] += new Vector4(d.x, d.y, d.z, 0);
-                }
-                mesh.vertices = verts;
-                mesh.normals = normals;
-                mesh.tangents = tangents;
             }
         }
 
-        private IEnumerable<(VFBinding, AnimationCurve)> GetBlendshapeCurves(VFController controller) {
+        private static void BakeShapes(Mesh source, Mesh destination, FrameBuffer frames, List<int> ids, float[] weights) {
+            // Sample only the discarded shapes, in mesh local space without bones or renderer transforms.
+            var temporary = EditorUtility.CreateGameObjectWithHideFlags(
+                "Bake blendshapes",
+                HideFlags.HideAndDontSave,
+                typeof(SkinnedMeshRenderer)
+            );
+            var samplingMesh = new Mesh();
+            var baked = new Mesh();
+            try {
+                samplingMesh.vertices = source.vertices;
+                samplingMesh.normals = source.normals;
+                samplingMesh.tangents = source.tangents;
+                foreach (var id in ids) frames.CopyShape(source, id, samplingMesh);
+                var renderer = temporary.GetComponent<SkinnedMeshRenderer>();
+                renderer.sharedMesh = samplingMesh;
+                for (var i = 0; i < ids.Count; i++) renderer.SetBlendShapeWeight(i, weights[ids[i]]);
+                renderer.BakeMesh(baked);
+                destination.vertices = baked.vertices;
+                destination.normals = baked.normals;
+                destination.tangents = baked.tangents;
+            } finally {
+                UnityEngine.Object.DestroyImmediate(temporary);
+                UnityEngine.Object.DestroyImmediate(samplingMesh);
+                UnityEngine.Object.DestroyImmediate(baked);
+            }
+        }
+
+        private static IEnumerable<(VFBinding binding, AnimationCurve curve)> GetBlendshapeCurves(VFController controller) {
             return new AnimatorIterator.Clips().From(controller)
-                .SelectMany(clip => clip.GetFloatCurves())
-                .Where(pair => pair.Item1.type == typeof(SkinnedMeshRenderer))
-                .Where(pair => pair.Item1.propertyName.StartsWith("blendShape."));
+                .SelectMany(clip => clip.GetFloatCurves(binding =>
+                    binding.type == typeof(SkinnedMeshRenderer) && binding.propertyName.StartsWith("blendShape.")));
         }
 
-        private ICollection<string> CollectAnimatedBlendshapesForMesh(
+        private HashSet<string> CollectAnimatedBlendshapesForMesh(
             SkinnedMeshRenderer skin,
-            Lazy<ICollection<(VFBinding, AnimationCurve)>> animatedBindings
+            IEnumerable<(VFBinding, AnimationCurve)> animatedBindings
         ) {
             var animatedBlendshapes = new HashSet<string>();
-            foreach (var tuple in animatedBindings.Value) {
-                var (binding, curve) = tuple;
-                if (!binding.Targets(skin.owner())) continue;
+            foreach (var (binding, curve) in animatedBindings) {
                 var blendshape = binding.propertyName.Substring(11);
-                var animatesToNondefaultValue = false;
-                if (skin.HasBlendshape(blendshape)) {
-                    var skinDefaultValue = skin.GetBlendShapeWeight(blendshape);
-                    foreach (var frameValue in curve.keys.Select(key => key.value)) {
-                        if (!Mathf.Approximately(frameValue, skinDefaultValue)) {
-                            animatesToNondefaultValue = true;
-                        }
-                    }
-                }
-
-                if (animatesToNondefaultValue) {
+                if (animatedBlendshapes.Contains(blendshape)) continue;
+                var index = skin.GetBlendShapeIndex(blendshape);
+                if (index < 0) continue;
+                var weight = skin.GetBlendShapeWeight(index);
+                if (curve.keys.Any(key => !Mathf.Approximately(key.value, weight))) {
                     animatedBlendshapes.Add(blendshape);
                 }
             }
@@ -235,16 +277,8 @@ namespace VF.Feature {
                 }
             }
 
-            if (skin == avatar.VisemeSkinnedMesh) {
-                if (avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.JawFlapBlendShape) {
-                    animatedBlendshapes.Add(avatar.MouthOpenBlendShapeName);
-                }
-
-                if (avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape) {
-                    foreach (var b in avatar.VisemeBlendShapes) {
-                        animatedBlendshapes.Add(b);
-                    }
-                }
+            if (skin == avatar.VisemeSkinnedMesh && avatar.lipSync == VRC_AvatarDescriptor.LipSyncStyle.JawFlapBlendShape) {
+                animatedBlendshapes.Add(avatar.MouthOpenBlendShapeName);
             }
 
 #if VRCSDK_HAS_FACE_TRACKING

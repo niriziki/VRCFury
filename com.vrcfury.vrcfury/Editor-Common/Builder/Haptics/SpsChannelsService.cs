@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,7 +36,7 @@ namespace VF.Builder.Haptics {
             internal bool finalized;
 
             public void Register(VFGameObject obj) {
-                if (finalized) throw new InvalidOperationException("SPS channels have already been finalized.");
+                if (finalized) throw new InvalidOperationException(Tr("channelSet.spsChannelsHaveAlready"));
                 if (obj == null) throw new ArgumentNullException(nameof(obj));
                 objects.Add(obj);
             }
@@ -54,13 +55,14 @@ namespace VF.Builder.Haptics {
         public SpsChannelContacts Get(UnityEngine.Component component) => components.GetOrCreate(component,
             () => new SpsChannelContacts(component, settings => {
                 settings ??= component is VRCFuryHapticPlug p ? p.channelSettings : ((VRCFuryHapticSocket)component).channelSettings;
-                IEnumerable<string> Channels(Party party) =>
-                    configurer.GetChannels(component.owner(), component is VRCFuryHapticPlug, party, settings);
-                var set = new ChannelSet(settings.useSharedTag, Channels(Party.Merged),
-                    Channels(Party.Self), Channels(Party.Others));
+                var self = configurer.GetChannels(component, Party.Self, settings);
+                var others = configurer.GetChannels(component, Party.Others, settings);
+                var set = new ChannelSet(settings.useSharedTag, self.Union(others), self, others);
                 if (set.sender.Length == 0) throw new Exception(
-                    "SPS requires at least one channel that allows Self or Others. Enable the public channel or add a custom channel."
-                    + "\nComponent: " + component.owner().GetDebugPath());
+                    Tr(
+                        "spsChannelsService.spsRequiresAtLeast",
+                        component.owner().GetDebugPath()
+                    ));
                 return set;
             }));
 
@@ -79,9 +81,9 @@ namespace VF.Builder.Haptics {
             }
             if (select != null) select(data.sets);
             else {
-                var clip = (AnimationClip)data.Default.clip.Save(data.component.owner().root);
-                try { clip.SampleAnimation(data.component.owner().root, 0); }
-                finally { UnityEngine.Object.DestroyImmediate(clip); }
+                var root = data.component.owner().root;
+                var clip = (AnimationClip)data.Default.clip.Save(root);
+                clip.SampleAnimation(root, 0);
             }
         }
     }

@@ -1,8 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
-using UnityEngine;
-using VF.Builder;
 using VF.Feature.Base;
 using VF.Injector;
 using VF.Utils;
@@ -25,7 +22,9 @@ namespace VF.Service {
         
         [FeatureBuilderAction(FeatureOrder.AnimatorLayerControlRecordBase)]
         public void RecordBase() {
-            RegisterControllerSet(controllers.GetAllUsedControllers());
+            RegisterControllerSet(controllers.GetAllUsedControllers()
+                .Select(controller => ((VFController)controller, controller.vrcType))
+                .ToArray());
         }
 
         [FeatureBuilderAction(FeatureOrder.AnimatorLayerControlFix)]
@@ -46,28 +45,18 @@ namespace VF.Service {
                 }
             }
 
-            var debugLog = new List<string>();
-
             foreach (var c in controllers.GetAllUsedControllers()) {
                 foreach (var l in c.GetLayers()) {
                     l.RewriteBehaviours<VRCAnimatorLayerControl>((behaviour, control) => {
                         var targetLayers = mapping.Get(behaviour.Identity);
-                        if (targetLayers.Count == 0) {
-                            debugLog.Add("Removing invalid AnimatorLayerControl (not found in mapping??) " + control);
-                            return null;
-                        }
+                        if (targetLayers.Count == 0) return null;
 
                         return targetLayers.Select(targetLayer => {
-                            if (!smToTypeAndNumber.TryGetValue(targetLayer, out var pair)) {
-                                debugLog.Add("Removing invalid AnimatorLayerControl (target sm has disappeared) " + control);
-                                return null;
-                            }
+                            if (!smToTypeAndNumber.TryGetValue(targetLayer, out var pair)) return null;
 
                             var (newType, newI) = pair;
                             var newCastedType = VRCFEnumUtils.Parse<VRC_AnimatorLayerControl.BlendableLayer>(
                                 VRCFEnumUtils.GetName(newType));
-                            debugLog.Add(
-                                $"Rewriting {control} from {control.playable}:{control.layer} to {newCastedType}:{newI}");
                             var output = targetLayer == targetLayers.First() ? behaviour : new VFBehaviour(control);
                             output.Edit<VRCAnimatorLayerControl>(rewritten => {
                                 rewritten.playable = newCastedType;
@@ -78,24 +67,18 @@ namespace VF.Service {
                     });
                 }
             }
-            
-            Debug.Log("Animator Layer Control Offset Builder Report:\n" + debugLog.Join('\n'));
         }
 
-        public void RegisterControllerSet<T>(ICollection<T> set) where T : VFControllerWithVrcType {
-            foreach (var controller in set) {
+        public void RegisterControllerSet(IReadOnlyList<(VFController controller, VRCAvatarDescriptor.AnimLayerType type)> set) {
+            foreach (var (controller, type) in set) {
                 foreach (var layer in controller.GetLayers()) {
                     layer.RewriteBehaviours<VRCAnimatorLayerControl>((behaviour, control) => {
-                        T targetController;
-                        if (VRCFEnumUtils.GetName(controller.vrcType) == VRCFEnumUtils.GetName(control.playable)) {
-                            targetController = controller;
-                        } else {
-                            targetController = set.FirstOrDefault(other => VRCFEnumUtils.GetName(other.vrcType) == VRCFEnumUtils.GetName(control.playable));
-                        }
-                        if (targetController == null) return null;
-                        if (control.layer < 0 || control.layer >= targetController.layers.Count) return null;
-                        var targetSm = targetController.layers[control.layer];
-                        Register(behaviour, targetSm);
+                        var playableName = VRCFEnumUtils.GetName(control.playable);
+                        var targetController = VRCFEnumUtils.GetName(type) == playableName ? controller
+                            : set.FirstOrDefault(other => VRCFEnumUtils.GetName(other.type) == playableName).controller;
+                        var targetLayer = targetController?.GetLayer(control.layer);
+                        if (targetLayer == null) return null;
+                        Register(behaviour, targetLayer);
                         return behaviour;
                     });
                 }

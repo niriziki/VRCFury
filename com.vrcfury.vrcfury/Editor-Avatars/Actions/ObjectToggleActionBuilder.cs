@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using static VF.Localization.VFLocale;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VF.Feature.Base;
@@ -8,7 +9,7 @@ using VF.Utils;
 using VF.Utils.Controller;
 
 namespace VF.Actions {
-    [FeatureTitle("Object Toggle")]
+    [FeatureTitle("objectToggleActionBuilder.title")]
     [FeatureHideTitleInEditor]
     internal class ObjectToggleActionBuilder : ActionBuilder<ObjectToggleAction> {
         public VFClip Build(ObjectToggleAction toggle) {
@@ -46,9 +47,11 @@ namespace VF.Actions {
 
             row.Add(VRCFuryEditorUtils.Prop(
                 prop.FindPropertyRelative("mode"),
-                formatEnum: str => {
-                    if (str == "Toggle") return "Flip State (Deprecated)";
-                    return str;
+                formatEnum: name => name switch {
+                    nameof(ObjectToggleAction.Mode.TurnOn) => Tr("objectToggleActionBuilder.turnOn"),
+                    nameof(ObjectToggleAction.Mode.TurnOff) => Tr("objectToggleActionBuilder.turnOff"),
+                    nameof(ObjectToggleAction.Mode.Toggle) => Tr("objectToggleActionBuilder.flipStateDeprecated"),
+                    _ => null
                 }
             ).FlexBasis(100));
 

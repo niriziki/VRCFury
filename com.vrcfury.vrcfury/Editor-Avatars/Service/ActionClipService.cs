@@ -1,6 +1,6 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using JetBrains.Annotations;
 using UnityEngine;
@@ -24,13 +24,12 @@ namespace VF.Service {
         [VFAutowired] [CanBeNull] private readonly ClipBuilderService clipBuilder;
         [VFAutowired] [CanBeNull] private readonly ControllersService controllers;
         [CanBeNull] private VFAvatarController fx => controllers?.GetFx();
-        private readonly IDictionary<Type,ActionBuilder> modelTypeToBuilder;
+        [VFAutowired] private readonly VRCFuryInjector injector;
 
-        public ActionClipService(List<ActionBuilder> actionBuilders) {
-            modelTypeToBuilder = actionBuilders.ToImmutableDictionary(
-                builder => ReflectionUtils.GetGenericArgument(builder.GetType(), typeof(IVRCFuryBuilder<>)),
-                builder => builder
-            );
+        private ActionBuilder GetBuilder(Action action) {
+            var type = FeatureFinder.GetBuilderType(action.GetType());
+            if (type == null) throw new Exception(Tr("actionClipService.unknownActionType", action.GetType().Name));
+            return (ActionBuilder)injector.GetService(type);
         }
 
         public enum MotionTimeMode {
@@ -51,7 +50,7 @@ namespace VF.Service {
         internal static IList<Action> GetActiveActions([CanBeNull] State actionSet) {
             if (actionSet == null) return new List<Action>();
             return actionSet.actions.Where(action => {
-                if (action == null) throw new Exception("Action list contains a corrupt action");
+                if (action == null) throw new Exception(Tr("actionClipService.actionListContainsA"));
                 if (action.desktopActive || action.androidActive) {
                     var isDesktop = BuildTargetUtils.IsDesktop();
                     if (!isDesktop && !action.androidActive) return false;
@@ -73,7 +72,7 @@ namespace VF.Service {
 
             var outputMotions = GetActiveActions(state)
                 .Select(a => LoadAction(name, a, animObject, debugMode, sliderNetworkCodes))
-                .Where(motion => new AnimatorIterator.Clips().From(motion).SelectMany(clip => clip.GetAllBindings()).Any())
+                .Where(motion => new AnimatorIterator.Clips().From(motion).Any(clip => clip.GetAllBindings().Count > 0))
                 .ToList();
 
             bool useMotionTime;
@@ -131,9 +130,7 @@ namespace VF.Service {
             bool debugMode,
             (int first, int last) sliderNetworkCodes
         ) {
-            if (!modelTypeToBuilder.TryGetValue(action.GetType(), out var builder)) {
-                throw new Exception($"Unknown action type {action.GetType().Name}");
-            }
+            var builder = GetBuilder(action);
 
             var methodInjector = new VRCFuryInjector();
             methodInjector.Set(action);
@@ -162,9 +159,7 @@ namespace VF.Service {
             var clip = VFClip.Create();
 
             foreach (var action in GetActiveActions(state)) {
-                if (!modelTypeToBuilder.TryGetValue(action.GetType(), out var builder)) {
-                    throw new Exception($"Unknown action type {action.GetType().Name}");
-                }
+                var builder = GetBuilder(action);
                 var buildMethod = builder.GetType().VFMethod("BuildOff");
                 if (buildMethod == null) continue;
                 var methodInjector = new VRCFuryInjector();

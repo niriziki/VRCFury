@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using UnityEditor;
@@ -38,13 +39,12 @@ namespace VF.Utils {
 
         public static void MarkClonedFrom(this Object to, Object from) {
             if (from == null || to == null || from == to) return;
-            var originalWorkLog = workLog.Get(from);
-            if (originalWorkLog.Count > 0) {
-                foreach (var item in workLog.Get(from)) {
+            if (workLog.TryGetValue(from, out var originalWorkLog) && originalWorkLog.Count > 0) {
+                foreach (var item in originalWorkLog) {
                     workLog.Put(to, item);
                 }
             } else {
-                workLog.Put(to, $"Imported from {from.GetPathAndName()}");
+                workLog.Put(to, Tr("objectExtensions.importedFrom", from.GetPathAndName()));
             }
         }
 
@@ -52,8 +52,7 @@ namespace VF.Utils {
             if (obj == null || string.IsNullOrEmpty(item)) return;
             if (!VrcfObjectFactory.DidCreate(obj)) {
                 throw new Exception(
-                    "Attempted to add a work log item to an object that was not created by VRCFury: " +
-                    obj.name
+                    Tr("objectExtensions.attemptedToAddA", obj.name)
                 );
             }
             workLog.Put(obj, item);
@@ -63,11 +62,16 @@ namespace VF.Utils {
             return workLog.Get(obj);
         }
 
+        public static bool IsSaved(this Object obj) {
+            // The object is persistent as soon as it is saved, even while its path awaits import.
+            return obj != null && EditorUtility.IsPersistent(obj);
+        }
+
         public static string GetPathAndName(this Object obj) {
             if (obj == null) return "(null)";
-            var path = AssetDatabase.GetAssetPath(obj);
+            var path = VRCFuryAssetDatabase.GetAssetPath(obj);
             if (string.IsNullOrEmpty(path)) {
-                path = "(generated)";
+                path = Tr("objectExtensions.generated");
             }
             if (AssetDatabase.IsMainAsset(obj)) {
                 return path;

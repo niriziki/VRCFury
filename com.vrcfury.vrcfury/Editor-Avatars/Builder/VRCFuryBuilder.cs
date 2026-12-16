@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -6,9 +7,8 @@ using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using VF.Component;
-using VF.Exceptions;
 using VF.Feature.Base;
-using VF.Hooks.UnityFixes;
+using VF.Hooks;
 using VF.Injector;
 using VF.Inspector;
 using VF.Model;
@@ -16,38 +16,45 @@ using VF.Model.Feature;
 using VF.Service;
 using VF.Utils;
 using VRC.SDK3.Avatars.Components;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace VF.Builder {
 
     internal class VRCFuryBuilder {
+        private static readonly Dictionary<Type, (MethodInfo method, FeatureBuilderActionAttribute attribute)[]> actionMethodsByType = new();
         internal static void RunMain(VFGameObject avatarObject) {
-            Debug.Log("VRCFury invoked on " + avatarObject.name + " ...");
-
+            var timings = new StepTimings();
+            timings.StartStep(Tr("vrcFuryBuilder.enteringBuildContext"));
+            var context = new VRCFuryBuildContext();
+            WorkLogService workLog;
             try {
                 MaterialLocker.injectedAvatarObject = avatarObject;
-                Run(avatarObject);
+                workLog = Run(avatarObject, timings);
             } finally {
                 MaterialLocker.injectedAvatarObject = null;
+                timings.StartStep(Tr("vrcFuryBuilder.closingBuildContextAnd"));
+                context.Dispose();
             }
+            if (workLog != null) timings.WriteTo(workLog);
         }
 
         internal static bool ShouldRun(VFGameObject avatarObject) {
             if (avatarObject
                 .GetComponentsInSelfAndChildren<VRCFuryComponent>()
-                .Any(c => !(c is VRCFuryDebugInfo))) {
+                .Any(c => c is not VRCFuryDebugInfo && !EditorOnlyUtils.IsInsideEditorOnly(c.owner(), avatarObject))) {
                 // There's a vrcfury component
                 return true;
             }
             return false;
         }
 
-        private static void Run(VFGameObject avatarObject) {
-            Unity6RendererFixHook.Register(avatarObject);
+        private static WorkLogService Run(VFGameObject avatarObject, StepTimings timings) {
+            timings.StartStep(Tr("vrcFuryBuilder.preparingTheAvatar"));
             EditorOnlyUtils.RemoveEditorOnlyObjects(avatarObject);
 
             if (!ShouldRun(avatarObject)) {
-                Debug.Log("VRCFury components not found in avatar. Skipping.");
-                return;
+                // Debug.Log("VRCFury components not found in avatar. Skipping.");
+                return null;
             }
             
             /*
@@ -57,27 +64,28 @@ namespace VF.Builder {
              *   fail with "Global asset import parameters have been changed during the import. Importing is restarted."
              *   followed by "Unable to import newly created asset..."
              */
+            timings.StartStep(Tr("vrcFuryBuilder.savingPendingAssetsBefore"));
             AssetDatabase.SaveAssets();
 
-            var progress = VRCFProgressWindow.Create();
+            timings.StartStep(Tr("vrcFuryBuilder.openingTheBuildProgress"));
+            var progress = Application.isBatchMode ? null : VRCFProgressWindow.Create();
 
             try {
-                ApplyFuryConfigs(
+                var workLog = ApplyFuryConfigs(
                     avatarObject,
-                    progress
+                    progress,
+                    timings
                 );
 
+                timings.StartStep(Tr("vrcFuryBuilder.markingTheBuiltAvatar"));
                 if (avatarObject.GetComponent<VRCFuryTest>() == null) {
                     avatarObject.AddComponent<VRCFuryTest>();
                 }
+                return workLog;
             } finally {
-                progress.Close();
-
-                // Make sure all new assets we've created have actually been saved to disk
-                AssetDatabase.SaveAssets();
+                timings.StartStep(Tr("vrcFuryBuilder.closingTheBuildProgress"));
+                progress?.Close();
             }
-
-            Debug.Log("VRCFury Finished!");
         }
 
         /// <summary>
@@ -88,27 +96,29 @@ namespace VF.Builder {
             foreach (var c in avatarObject.GetComponentsInSelfAndChildren<VRCFuryComponent>()) {
                 c.Upgrade();
             }
-            ApplyFuryConfigs(avatarObject, null, injector);
+            ApplyFuryConfigs(avatarObject, null, new StepTimings(), injector);
         }
 
-        private static void ApplyFuryConfigs(
+        private static WorkLogService ApplyFuryConfigs(
             VFGameObject avatarObject,
             VRCFProgressWindow progress,
+            StepTimings timings,
             VRCFuryInjector externalInjector = null
         ) {
-            var currentModelName = "";
+            timings.StartStep(Tr("vrcFuryBuilder.settingUpBuildServices"));
             var currentServiceNumber = 0;
             var currentServiceGameObject = avatarObject;
 
-            var actions = new List<FeatureBuilderAction>();
+            // Actions can enqueue more actions. CompareTo ties on equal priority and offset because it
+            // uses the same service number on both sides, so we use the insertion order as the "tie breaker".
+            var actions = new SortedSet<(FeatureBuilderAction action, int insertionOrder)>();
             var totalActionCount = 0;
             var totalServiceCount = 0;
-            var collectedModels = new List<FeatureModel>();
             var collectedBuilders = new List<FeatureBuilder>();
 
             var avatar = avatarObject.GetComponent<VRCAvatarDescriptor>();
             if (avatar == null) {
-                throw new Exception("Failed to find VRCAvatarDescriptor on avatar object");
+                throw new Exception(Tr("vrcFuryBuilder.failedToFindVrcavatardescriptor"));
             }
 
             var injector = externalInjector ?? VRCFuryInjectorBuilder.GetInjector(avatar);
@@ -116,7 +126,6 @@ namespace VF.Builder {
 
             var globals = injector.GetService<GlobalsService>();
             globals.addOtherFeature = (feature) => AddComponent(feature, currentServiceGameObject, currentServiceNumber);
-            globals.allFeaturesInRun = collectedModels;
             globals.allBuildersInRun = collectedBuilders;
             
             foreach (var service in injector.GetServices<object>()) {
@@ -124,17 +133,13 @@ namespace VF.Builder {
             }
 
             void AddComponent(FeatureModel component, VFGameObject configObject, int? serviceNumOverride = null) {
-                collectedModels.Add(component);
-
-                FeatureBuilder builder;
-                try {
-                    builder = FeatureFinder.GetBuilder(component, configObject, injector);
-                } catch (Exception e) {
-                    throw new ExceptionWithCause(
-                        $"Failed to load VRCFury component: {configObject.GetDebugPath()}",
-                        e
-                    );
-                }
+                var builder = BuildScope.Run(
+                    Tr(
+                        "vrcFuryBuilder.loadingVrcfuryComponentOn",
+                        configObject.GetDebugPath()
+                    ),
+                    () => FeatureFinder.GetBuilder(component, configObject, injector)
+                );
 
                 if (builder == null) return;
                 AddActionsFromObject(builder, configObject, serviceNumOverride);
@@ -148,21 +153,35 @@ namespace VF.Builder {
                     collectedBuilders.Add(builder);
                 }
 
-                var actionMethods = service.GetType().GetMethods()
-                    .Select(m => (m, m.GetCustomAttribute<FeatureBuilderActionAttribute>()))
-                    .Where(tuple => tuple.Item2 != null)
-                    .ToArray();
-                if (actionMethods.Length == 0) return;
-
-                var list = new List<FeatureBuilderAction>();
-                foreach (var (method, attr) in actionMethods) {
-                    list.Add(new FeatureBuilderAction(attr, method, service, serviceNum, configObject));
+                var type = service.GetType();
+                if (!actionMethodsByType.TryGetValue(type, out var actionMethods)) {
+                    actionMethodsByType[type] = actionMethods = type.GetMethods()
+                        .Select(m => (m, m.GetCustomAttribute<FeatureBuilderActionAttribute>()))
+                        .Where(tuple => tuple.Item2 != null)
+                        .ToArray();
                 }
-                actions.AddRange(list);
-                totalActionCount += list.Count;
+                foreach (var (method, attr) in actionMethods) {
+                    var action = new FeatureBuilderAction(attr, method, service, serviceNum, configObject);
+                    actions.Add((action, totalActionCount++));
+                }
             }
 
-            progress?.Progress(0, "Collecting VRCFury components");
+            var scheduling = Tr("vrcFuryBuilder.schedulingBuildSteps");
+
+            void UpdateProgress(float percent, string message) {
+                timings.StartStep(Tr("vrcFuryBuilder.updatingTheBuildProgress"));
+                progress?.Progress(percent, message);
+            }
+
+            void ApplyRestingState(FeatureOrder phase) {
+                timings.StartStep(Tr("vrcFuryBuilder.applyingRestingStatesBetween"));
+                injector.GetService<RestingStateService>().OnPhaseChanged(phase);
+                timings.StartStep(scheduling);
+            }
+
+            var collectMessage = Tr("vrcFuryBuilder.collectingVrcfuryComponents");
+            UpdateProgress(0, collectMessage);
+            timings.StartStep(collectMessage);
             foreach (var c in avatarObject.GetComponentsInSelfAndChildren<VRCFuryComponent>()) {
                 c.Upgrade();
             }
@@ -187,10 +206,7 @@ namespace VF.Builder {
             }
             if (externalReferences.Count > 0) {
                 throw new Exception(
-                    "One of your VRCFury components is referencing an object outside of the avatar. This is a mistake, and can " +
-                    "happen if you incorrectly copied individual components between avatars. You need to fix these references, or just " +
-                    "delete the VRCFury component since it probably doesn't work anyways.\n\n"
-                    + externalReferences.JoinWithMore(10)
+                    Tr("vrcFuryBuilder.oneOfYourVrcfury", externalReferences.JoinWithMore(10))
                 );
             }
 
@@ -204,9 +220,7 @@ namespace VF.Builder {
                     continue;
                 }
 
-                var debugLogString = $"Importing {vrcFury.content.GetType().Name} from {configObject.name}";
                 AddComponent(vrcFury.content, configObject);
-                Debug.Log(debugLogString);
             }
 
             foreach (var type in collectedBuilders.Select(builder => builder.GetType()).ToImmutableHashSet()) {
@@ -216,21 +230,31 @@ namespace VF.Builder {
                     if (first.GetType().GetCustomAttribute<FeatureOnlyOneAllowedAttribute>() != null) {
                         var title = first.GetType().GetCustomAttribute<FeatureTitleAttribute>().Title;
                         throw new Exception(
-                            $"This avatar contains multiple VRCFury '{title}' components, but only one is allowed.\n\n"
-                            + string.Join("\n", buildersOfType.Select(builder => builder.featureBaseObject.GetDebugPath()))
+                            Tr(
+                                "vrcFuryBuilder.thisAvatarContainsMultiple",
+                                title,
+                                string.Join("\n", buildersOfType.Select(builder => builder.featureBaseObject.GetDebugPath()))
+                            )
                         );
                     }
                 }
             }
 
+            timings.StartStep(scheduling);
             FeatureOrder? lastPriority = null;
             while (actions.Count > 0) {
-                var action = actions.Min();
-                actions.Remove(action);
+                var next = actions.Min;
+                actions.Remove(next);
+                var action = next.action;
                 var service = action.GetService();
                 if (action.configObject == null) {
-                    var statusSkipMessage = $"{service.GetType().Name} ({currentServiceNumber}) Skipped (Object no longer exists)";
-                    progress?.Progress(1 - (actions.Count / (float)totalActionCount), statusSkipMessage);
+                    var statusSkipMessage = Tr(
+                        "vrcFuryBuilder.skippedObjectNoLonger",
+                        service.GetType().Name,
+                        currentServiceNumber
+                    );
+                    UpdateProgress(1 - (actions.Count / (float)totalActionCount), statusSkipMessage);
+                    timings.StartStep(scheduling);
                     continue;
                 }
 
@@ -239,23 +263,71 @@ namespace VF.Builder {
 
                 var priority = action.GetPriorty();
                 if (lastPriority != priority) {
+                    if (lastPriority.HasValue) {
+                        ApplyRestingState(lastPriority.Value);
+                    }
                     lastPriority = priority;
-                    injector.GetService<RestingStateService>().OnPhaseChanged();
                 }
 
                 globals.currentMenuSortPosition = globals.currentFeatureNum = currentServiceNumber = action.serviceNum;
                 var objectName = action.configObject.GetDebugPath();
-                globals.currentFeatureName = currentModelName = $"{service.GetType().Name}.{action.GetName()} on {objectName}";
+                var actionId = $"{service.GetType().Name}.{action.GetName()}";
+                var actionName = $"{actionId} on {objectName}";
                 currentServiceGameObject = action.configObject;
 
-                var statusMessage = $"{service.GetType().Name}.{action.GetName()} on {objectName} ({currentServiceNumber})";
-                progress?.Progress(1 - (actions.Count / (float)totalActionCount), statusMessage);
+                var statusMessage = Tr(
+                    "vrcFuryBuilder.buildActionProgress",
+                    actionId,
+                    objectName,
+                    currentServiceNumber
+                );
+                UpdateProgress(1 - (actions.Count / (float)totalActionCount), statusMessage);
 
-                try {
-                    action.Call();
-                } catch (Exception e) {
-                    throw new ExceptionWithCause($"Failed to build VRCFury component: {currentModelName}", VRCFExceptionUtils.GetGoodCause(e));
+                timings.StartStep(statusMessage);
+                BuildScope.Run(actionName, action.Call);
+                timings.StartStep(scheduling);
+            }
+
+            if (lastPriority.HasValue) {
+                ApplyRestingState(lastPriority.Value);
+            }
+
+            return injector.GetService<WorkLogService>();
+        }
+
+        internal sealed class StepTimings {
+            private readonly Dictionary<string, long> elapsedTicks = new();
+            private string currentStep;
+            private long started;
+
+            public void StartStep(string nextStep) {
+                var now = Stopwatch.GetTimestamp();
+                if (currentStep != null) {
+                    elapsedTicks.TryGetValue(currentStep, out var previous);
+                    elapsedTicks[currentStep] = previous + now - started;
                 }
+                currentStep = nextStep;
+                started = now;
+            }
+
+            public void WriteTo(WorkLogService workLog) {
+                StartStep(null);
+                workLog.AddSection(Tr("stepTimings.packages"), VRCFPackageUtils.GetInstalledPackageVersions().Join('\n'));
+                var callbacks = LogAvatarPreprocessorsHook.GetRegisteredCallbacks().ToArray();
+                workLog.AddSection(
+                    Tr("stepTimings.vrchatAvatarPreprocessors"),
+                    callbacks.Length == 0 ? Tr("stepTimings.theSdkCallbackList") : callbacks.Join('\n')
+                );
+                var lines = elapsedTicks.OrderByDescending(step => step.Value)
+                    .Select(step => Tr("stepTimings.ms", step.Value * 1000.0 / Stopwatch.Frequency, step.Key));
+                workLog.AddSection(
+                    Tr("stepTimings.buildStepTiming"),
+                    Tr(
+                        "stepTimings.mainVrcfuryBuildTime",
+                        string.Join(Environment.NewLine, lines),
+                        elapsedTicks.Values.Sum() * 1000.0 / Stopwatch.Frequency
+                    )
+                );
             }
         }
     }

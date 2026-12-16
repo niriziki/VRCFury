@@ -16,53 +16,6 @@ namespace VF.Menu {
             if (i == 2) return Value.Fail;
             return Value.Compress;
         }
-        private static void SetChecks() {
-            var value = Get();
-            UnityEditor.Menu.SetChecked(MenuItems.compressCompress, value == Value.Compress);
-            UnityEditor.Menu.SetChecked(MenuItems.compressAsk, value == Value.Ask);
-            UnityEditor.Menu.SetChecked(MenuItems.compressFail, value == Value.Fail);
-        }
-
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.compressHeader, priority = MenuItems.compressHeaderPriority)]
-        private static void Header() {}
-
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.compressHeader, true)]
-        private static bool HeaderEnabled() => false;
-
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.compressCompress, priority = MenuItems.compressCompressPriority)]
-        private static void CompressCompress() {
-            EditorPrefs.SetInt(EditorPref, 0);
-        }
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.compressAsk, priority = MenuItems.compressAskPriority)]
-        private static void CompressAsk() {
-            EditorPrefs.SetInt(EditorPref, 1);
-        }
-        // SPS-NDMF: removed menu registration (non-SPS utility)
-        // [MenuItem(MenuItems.compressFail, priority = MenuItems.compressFailPriority)]
-        private static void CompressFail() {
-            EditorPrefs.SetInt(EditorPref, 2);
-        }
-
-        [MenuItem(MenuItems.compressCompress, true)]
-        private static bool ValidateCompressCompress() {
-            SetChecks();
-            return true;
-        }
-
-        [MenuItem(MenuItems.compressAsk, true)]
-        private static bool ValidateCompressAsk() {
-            SetChecks();
-            return true;
-        }
-
-        [MenuItem(MenuItems.compressFail, true)]
-        private static bool ValidateCompressFail() {
-            SetChecks();
-            return true;
-        }
+        internal static void Set(Value value) => EditorPrefs.SetInt(EditorPref, (int)value);
     }
 }

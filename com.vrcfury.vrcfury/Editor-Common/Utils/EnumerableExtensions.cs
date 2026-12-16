@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,10 +7,11 @@ using UnityEngine;
 namespace VF.Utils {
     internal static class EnumerableExtensions {
         public static IEnumerable<T> NotNull<T>(this IEnumerable<T> source) {
-            return source.Where(e => {
-                // Always use the proper != overload, instead of always using the one from System.Object
-                dynamic d = e;
-                return d != null;
+            return source.Where(value => value switch {
+                null => false,
+                UnityEngine.Object unityObject => unityObject != null,
+                VFGameObject gameObject => gameObject != null,
+                _ => (bool)((dynamic)value != null)
             });
         }
         
@@ -48,7 +50,7 @@ namespace VF.Utils {
             var source = e.ToList();
             var count = source.Count();
             return source.Take(max).Join('\n')
-                   + (count > max ? ("\n... and " + (count - max) + " more") : "");
+                   + (count > max ? Tr("enumerableExtensions.andMore", (count - max)) : "");
         }
 
         public static IEnumerable<(A, B)> Zip<A, B>(this IEnumerable<A> a, IEnumerable<B> b) {

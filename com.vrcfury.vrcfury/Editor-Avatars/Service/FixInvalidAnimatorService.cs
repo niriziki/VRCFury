@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using UnityEditor;
 using UnityEngine;
@@ -29,12 +30,12 @@ namespace VF.Service {
             var tempRoot = new GameObject(avatarObject.name);
             try {
                 var avatar = AvatarBuilder.BuildGenericAvatar(tempRoot, "");
+                if (avatar != null) VrcfObjectFactory.Register(avatar);
                 if (avatar == null || !avatar.isValid) {
-                    throw new Exception("Failed to build a valid root-only generic avatar");
+                    throw new Exception(Tr("fixInvalidAnimatorService.failedToBuildA"));
                 }
                 avatar.name = "Root Only Generic Avatar";
-                VrcfObjectFactory.Register(avatar);
-                avatar.WorkLog("Created to provide a valid root-only generic avatar");
+                avatar.WorkLog(Tr("fixInvalidAnimatorService.createdToProvideA"));
                 animator.avatar = avatar;
             } finally {
                 Object.DestroyImmediate(tempRoot);

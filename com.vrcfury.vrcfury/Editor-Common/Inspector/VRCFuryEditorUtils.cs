@@ -1,3 +1,4 @@
+using static VF.Localization.VFLocale;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -40,18 +41,20 @@ namespace VF.Inspector {
         public static VisualElement List(
             SerializedProperty list,
             Action onPlus = null,
-            Func<VisualElement> onEmpty = null,
+            string emptyAddLabel = null,
             Func<SerializedProperty, int, VisualElement> renderItem = null,
-            int max = int.MaxValue
+            int max = int.MaxValue,
+            Action<int> onRemove = null,
+            Action<int, int> onMove = null
         ) {
             var output = new VisualElement();
             output.AddToClassList("vfList");
 
             if (list == null) {
-                return Error("List is null");
+                return Error(Tr("vrcFuryEditorUtils.listIsNull"));
             }
             if (!list.isArray) {
-                return Error("List is not an array");
+                return Error(Tr("vrcFuryEditorUtils.listIsNotAn"));
             }
 
             void OnClickPlus() {
@@ -63,21 +66,22 @@ namespace VF.Inspector {
                 }
             }
 
-            void OnClickMinus() {
-                if (list.arraySize == 0) {
-                } else if (list.arraySize == 1) {
-                    list.DeleteArrayElementAtIndex(0);
-                    list.serializedObject.ApplyModifiedProperties();
+            void Remove(int index) {
+                if (onRemove != null) {
+                    onRemove(index);
                 } else {
-                    DialogUtils.DisplayDialog("VRCFury", "Right click on the element you would like to remove", "Ok");
+                    list.DeleteArrayElementAtIndex(index);
+                    list.serializedObject.ApplyModifiedProperties();
                 }
             }
 
-            void Move(int offset, int pos) {
-                if (pos < 0 || pos >= list.arraySize) return;
-                list.MoveArrayElement(offset, pos);
-                list.serializedObject.ApplyModifiedProperties();
-                output.Bind(list.serializedObject);
+            void OnClickMinus() {
+                if (list.arraySize == 0) {
+                } else if (list.arraySize == 1) {
+                    Remove(0);
+                } else {
+                    DialogUtils.DisplayDialog(Tr("common.vrcfury"), Tr("vrcFuryEditorUtils.rightClickTheElement"), Tr("common.uppercaseOk"));
+                }
             }
 
             void CreateRightClickMenu(VisualElement el) {
@@ -86,31 +90,13 @@ namespace VF.Inspector {
                     if (e.menu.MenuItems().Count > 0) {
                         e.menu.AppendSeparator();
                     }
-                    e.menu.AppendAction("🗙 Remove Item", a => {
-                        list.DeleteArrayElementAtIndex(offset);
-                        list.serializedObject.ApplyModifiedProperties();
+                    e.menu.AppendAction(Tr("vrcFuryEditorUtils.removeItem"), a => {
+                        Remove(offset);
                     });
-                    e.menu.AppendSeparator();
-                    var disabledIfTop = offset == 0 ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal;
-                    var disabledIfBottom = offset == list.arraySize - 1 ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal;
-                    e.menu.AppendAction("🡱 Move up", a => {
-                        Move(offset, offset - 1);
-                    }, disabledIfTop);
-                    e.menu.AppendAction("🡳 Move down", a => {
-                        Move(offset, offset+1);
-                    }, disabledIfBottom);
-                    e.menu.AppendSeparator();
-                    e.menu.AppendAction("🡱🡱 Move to top", a => {
-                        Move(offset, 0);
-                    }, disabledIfTop);
-                    e.menu.AppendAction("🡳🡳 Move to bottom", a => {
-                        Move(offset, list.arraySize-1);
-                    }, disabledIfBottom);
                     e.StopPropagation();
                 }));
             }
 
-#if UNITY_2021_2_OR_NEWER
             var listView = new ListView();
             listView.AddToClassList("vfList__listView");
             listView.reorderable = true;
@@ -118,10 +104,20 @@ namespace VF.Inspector {
             listView.virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight;
             listView.showBorder = true;
             listView.showAddRemoveFooter = false;
-            listView.bindingPath = list.propertyPath;
             listView.showBoundCollectionSize = false;
             listView.selectionType = SelectionType.None;
             listView.showAlternatingRowBackgrounds = AlternatingRowBackground.All;
+
+            if (onMove == null) {
+                listView.bindingPath = list.propertyPath;
+            } else {
+                // Leave the list unbound so the custom move owns the serialized edit.
+                listView.name = list.propertyPath;
+                listView.itemIndexChanged += (from, to) => {
+                    if (from < 0 || from >= list.arraySize || to < 0 || to >= list.arraySize || from == to) return;
+                    onMove(from, to);
+                };
+            }
 
             listView.makeItem = () => {
                 VisualElement field = renderItem == null ? new PropertyField() : new VisualElement();
@@ -130,8 +126,11 @@ namespace VF.Inspector {
             };
             listView.bindItem = (element, i) => {
                 var item = list.GetArrayElementAtIndex(i);
-                if (renderItem == null) ((PropertyField)element).bindingPath = item.propertyPath;
-                else {
+                if (renderItem == null) {
+                    var field = (PropertyField)element;
+                    field.label = Tr("vrcFuryEditorUtils.listElement", i);
+                    field.bindingPath = item.propertyPath;
+                } else {
                     element.Clear();
                     element.Add(renderItem(item, i));
                 }
@@ -155,80 +154,23 @@ namespace VF.Inspector {
                 text = "+"
             });
 
+            var emptyAddButton = new Button(OnClickPlus) { text = emptyAddLabel ?? Tr("vrcFuryEditorUtils.addEntry") };
             output.Add(listView);
+            output.Add(emptyAddButton);
             output.Add(footer);
-#else
-            var entriesContainer = new VisualElement()
-                .Border(1)
-                .BorderColor(Color.black)
-                .BorderRadius(5);
-            output.Add(entriesContainer);
-            entriesContainer.style.backgroundColor = new Color(0,0,0,0.1f);
-            entriesContainer.style.minHeight = 20;
 
-            entriesContainer.Add(RefreshOnChange(() => {
-                var entries = new VisualElement();
-                var size = list.arraySize;
-                for (var i = 0; i < size; i++) {
-                    var offset = i;
-                    var el = list.GetArrayElementAtIndex(i);
-                    var row = new VisualElement {
-                        style = {
-                            flexDirection = FlexDirection.Row
-                        }
-                    };
-                    row.AddToClassList("vfListRow");
-                    if (offset != size - 1) {
-                        row.AddToClassList("vfList2019__notLastItem");
-                    }
-                    row.style.alignItems = Align.FlexStart;
-                    entries.Add(row);
-
-                    VisualElement data = (renderItem == null ? Prop(el) : renderItem(el, i)).Padding(5);
-                    data.AddToClassList("vfListRowData");
-                    data.style.flexGrow = 1;
-                    row.Add(data);
-
-                    row.userData = i;
-                    CreateRightClickMenu(row);
-
-                    data.AddToClassList("vfListRowButtons");
+            void UpdateSize() {
+                var count = list.arraySize;
+                if (onMove != null && listView.itemsSource?.Count != count) {
+                    listView.itemsSource = Enumerable.Range(0, count).ToList();
                 }
-                if (size == 0) {
-                    if (onEmpty != null) {
-                        entries.Add(onEmpty());
-                    } else {
-                        var label = WrappedLabel("This list is empty. Click + to add an entry.").Padding(5);
-                        label.style.unityTextAlign = TextAnchor.MiddleCenter;
-                        entries.Add(label);
-                    }
-                }
-                return entries;
-            }, list));
-
-            var buttonRow = new VisualElement();
-            buttonRow.style.flexDirection = FlexDirection.Row;
-            output.Add(buttonRow);
-
-            var buttonSpacer = new VisualElement();
-            buttonRow.Add(buttonSpacer);
-            buttonSpacer.style.flexGrow = 1;
-
-            entriesContainer.style.borderBottomRightRadius = 0;
-            var buttons = new VisualElement();
-            buttons.AddToClassList("vfList2019__buttons");
-            buttonRow.Add(buttons);
-
-            var add = new Label("+");
-            add.AddToClassList("vfList2019__button");
-            add.AddManipulator(new Clickable(OnClickPlus));
-            buttons.Add(add);
-            
-            var subtract = new Label("-");
-            subtract.AddToClassList("vfList2019__button");
-            subtract.AddManipulator(new Clickable(OnClickMinus));
-            buttons.Add(subtract);
-#endif
+                listView.SetVisible(count > 0);
+                emptyAddButton.SetVisible(count == 0);
+                footer.SetVisible(count > 0);
+            }
+            UpdateSize();
+            output.RegisterCallback<AttachToPanelEvent>(_ => UpdateSize());
+            output.Add(OnChange(list, UpdateSize));
             return output;
         }
 
@@ -271,7 +213,7 @@ namespace VF.Inspector {
                     }
                     list.serializedObject.Update();
                 } else {
-                    UnityEngine.Debug.LogError("Failed to find list to reset new entry. This is likely a VRCFury bug, please report on the discord.");
+                    UnityEngine.Debug.LogError(Tr("vrcFuryEditorUtils.failedToFindThe"));
                 }
             }
 
@@ -305,7 +247,7 @@ namespace VF.Inspector {
             };
 
             void RefreshAutoId() {
-                textField.Placeholder = "Automatic (" + getAutomaticId() + ")";
+                textField.Placeholder = Tr("vrcFuryEditorUtils.automatic", getAutomaticId());
             }
 
             textField.RegisterValueChangedCallback(_ => {
@@ -330,12 +272,11 @@ namespace VF.Inspector {
                 }
 
                 labelBox = new VisualElement().Row();
-                labelBox.Add(WrappedLabel(label));
-                var im = new Image {
+                labelBox.Add(WrappedLabel(label).FlexShrink(1));
+                labelBox.Add(new Image {
                     image = EditorGUIUtility.FindTexture("_Help"),
                     scaleMode = ScaleMode.ScaleToFit
-                };
-                labelBox.Add(im);
+                }.FlexShrink(0));
             }
 
             VisualElement tooltipBox = null;
@@ -371,7 +312,7 @@ namespace VF.Inspector {
                     textFieldOverride.Placeholder = placeholder;
                 }
             } else if (prop == null) {
-                field = WrappedLabel("Prop is null");
+                field = WrappedLabel(Tr("vrcFuryEditorUtils.propIsNull"));
             } else {
                 switch (prop.propertyType) {
                     case SerializedPropertyType.Vector4: {
@@ -379,11 +320,17 @@ namespace VF.Inspector {
                         break;
                     }
                     case SerializedPropertyType.Enum: {
+                        var displayNames = prop.enumDisplayNames.ToList();
+                        var names = formatEnum != null ? prop.enumNames : null;
+                        string Format(string displayName) {
+                            var index = displayNames.IndexOf(displayName);
+                            return index >= 0 ? formatEnum(names[index]) ?? displayName : displayName;
+                        }
                         field = new PopupField<string>(
-                            prop.enumDisplayNames.ToList(),
+                            displayNames,
                             prop.enumValueIndex,
-                            formatSelectedValueCallback: formatEnum,
-                            formatListItemCallback: formatEnum
+                            formatSelectedValueCallback: formatEnum != null ? Format : null,
+                            formatListItemCallback: formatEnum != null ? Format : null
                         ) { bindingPath = prop.propertyPath };
                         break;
                     }
@@ -474,8 +421,8 @@ namespace VF.Inspector {
                 addFieldLast = true;
             } else {
                 var labelRow = new VisualElement().Row();
-                labelBox.style.minWidth = labelWidth;
-                labelBox.style.flexGrow = 0;
+                labelBox.style.width = labelWidth;
+                labelBox.style.flexShrink = 0;
                 labelRow.Add(labelBox);
 
                 field.style.flexGrow = 1;
@@ -572,7 +519,7 @@ namespace VF.Inspector {
         public static VisualElement RefreshOnChange(Func<VisualElement> content, params SerializedProperty[] props) {
             var container = new VisualElement();
             if (props.Length == 0 || props.Any(p => p == null))
-                throw new Exception("RefreshOnChange received null prop");
+                throw new Exception(Tr("vrcFuryEditorUtils.refreshonchangeReceivedNullProp"));
             container.Add(RefreshOnTrigger(content, props[0].serializedObject, out var triggerRefresh));
             foreach (var prop in props) {
                 container.Add(OnChange(prop, triggerRefresh));
@@ -641,7 +588,7 @@ namespace VF.Inspector {
                 image = EditorGUIUtility.FindTexture("_Help"),
                 scaleMode = ScaleMode.ScaleToFit
             }.FlexShrink(0));
-            el.Add(WrappedLabel(message).FlexGrow(1));
+            el.Add(WrappedLabel(message).FlexGrow(1).FlexBasis(0));
             return el;
         }
         
@@ -658,7 +605,7 @@ namespace VF.Inspector {
                             holder.Add(newContent);
                         }
                     } catch (Exception e) {
-                        holder.Add(DebugBox("Error rendering debug info: " + e.Message));
+                        holder.Add(DebugBox(Tr("vrcFuryEditorUtils.errorRenderingDebugInfo", e.Message)));
                         if (!loggedError) {
                             loggedError = true;
                             UnityEngine.Debug.LogException(e);
@@ -682,10 +629,10 @@ namespace VF.Inspector {
             el.Add(new Image {
                 image = EditorGUIUtility.FindTexture("d_Lighting"),
                 scaleMode = ScaleMode.ScaleToFit
-            });
-            var rightColumn = new VisualElement();
+            }.FlexShrink(0));
+            var rightColumn = new VisualElement().FlexGrow(1).FlexBasis(0);
             el.Add(rightColumn);
-            rightColumn.Add(WrappedLabel("Debug Info").Bold());
+            rightColumn.Add(WrappedLabel(Tr("vrcFuryEditorUtils.debugInfo")).Bold());
 
             var label = WrappedLabel(message);
             rightColumn.Add(label);
@@ -696,7 +643,7 @@ namespace VF.Inspector {
                         label.text = refreshMessage();
                         show = !string.IsNullOrWhiteSpace(label.text);
                     } catch (Exception e) {
-                        label.text = $"Error: {e.Message}";
+                        label.text = Tr("vrcFuryEditorUtils.error", e.Message);
                         show = true;
                     }
                     el.SetVisible(show);
@@ -763,24 +710,6 @@ namespace VF.Inspector {
             return false;
         }
         
-        public static void HoverHighlight(VisualElement el) {
-            var oldBg = new StyleColor();
-            
-            el.RegisterCallback<MouseOverEvent>(e => {
-                oldBg = el.style.backgroundColor;
-                float FadeUp(float val) {
-                    return (1 - val) * 0.1f + val;
-                }
-                var newBg = oldBg.keyword == StyleKeyword.Undefined
-                    ? new Color(FadeUp(oldBg.value.r), FadeUp(oldBg.value.g), FadeUp(oldBg.value.b))
-                    : new Color(1, 1, 1, 0.1f);
-                el.style.backgroundColor = newBg;
-            });
-            el.RegisterCallback<MouseOutEvent>(e => {
-                el.style.backgroundColor = oldBg;
-            });
-        }
-
         public static string Rev(string s) {
             var charArray = s.ToCharArray();
             Array.Reverse(charArray);
@@ -805,11 +734,11 @@ namespace VF.Inspector {
         }
         public static Type GetPropertyType(SerializedProperty prop) {
             if (PropsReflection.GetFieldInfoFromProperty == null) {
-                throw new Exception("Failed to determine property type because ScriptAttributeUtility.GetFieldInfoFromProperty is unavailable");
+                throw new Exception(Tr("vrcFuryEditorUtils.failedToDetermineProperty2"));
             }
             PropsReflection.GetFieldInfoFromProperty(prop, out var type);
             if (type == null) {
-                throw new Exception("Failed to determine property type for property: " + prop.propertyPath);
+                throw new Exception(Tr("vrcFuryEditorUtils.failedToDetermineProperty", prop.propertyPath));
             }
             return type;
         }
