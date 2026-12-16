@@ -65,14 +65,14 @@ namespace VF.Tests {
             return obj.AddComponent<VRCFuryHapticPlug>();
         }
 
-        private void AssertEstimateMatchesBuild(int expectedBits) {
+        private void AssertEstimateMatchesBuild(int expectedBits, params string[] visible) {
             var provided = nadena.dev.ndmf.ParameterInfo.ForPreview(ComputeContext.NullContext)
                 .GetParametersForObject(avatar)
                 .ToList();
             var estimated = provided.Sum(p => p.BitUsage);
             var fromSps = provided.Where(p => p.Source is VRCFuryHapticSocket || p.Source is VRCFuryHapticPlug).ToList();
             // Placeholder names must never be offered where a user picks a parameter.
-            Assert.That(fromSps.Where(p => !p.IsHidden).Select(p => p.EffectiveName), Is.Empty,
+            Assert.That(fromSps.Where(p => !p.IsHidden).Select(p => p.EffectiveName), Is.EquivalentTo(visible),
                 "SPS placeholder parameters must be hidden");
             // Modular Avatar's usage window groups the bits by plugin.
             Assert.That(fromSps.Where(p => p.Plugin != VF.Plugin.SpsNdmfPlugin.Instance).Select(p => p.EffectiveName),
@@ -197,6 +197,17 @@ namespace VF.Tests {
             }
             AddSocket();
             AssertEstimateMatchesBuild(5);
+        }
+
+        // A global parameter keeps its name, so the user's declaration of it is the same parameter.
+        [Test]
+        public void SocketWithGlobalParameterDeclaredByTheUser() {
+            AddSocket().menuGlobalParameter = "SharedSocket";
+            NewChild("UserParams").AddComponent<ModularAvatarParameters>().parameters.Add(new ParameterConfig {
+                nameOrPrefix = "SharedSocket",
+                syncType = ParameterSyncType.Bool
+            });
+            AssertEstimateMatchesBuild(2, "SharedSocket");
         }
 
         [Test]

@@ -12,7 +12,8 @@ namespace VF.Plugin {
      * usage. The real names get a build-order prefix (VF{n}_) that is only known during the build, so
      * these names are placeholders: hidden, prefixed so they cannot meet a user's parameter, and shared
      * between components wherever the build creates one parameter per avatar, so that NDMF merges them
-     * the same way. The conditions mirror BakeHapticSocketsService and BakeHapticPlugsService;
+     * the same way. A socket's global menu parameter keeps its name in the build, so it is supplied
+     * as it is. The conditions mirror BakeHapticSocketsService and BakeHapticPlugsService;
      * parameters that are not network synced are left out.
      *
      * Also shipped in VRCFury Stub, whose components the migrator converts at build time.
@@ -21,7 +22,11 @@ namespace VF.Plugin {
         private const string Prefix = "__SPSNDMF/";
 
         public static IEnumerable<ProvidedParameter> For(VRCFuryHapticSocket socket, PluginBase plugin) {
-            if (socket.addMenuItem) yield return SyncedBool(socket, plugin, $"Socket/{socket.GetInstanceID()}");
+            if (socket.addMenuItem) {
+                yield return string.IsNullOrWhiteSpace(socket.menuGlobalParameter)
+                    ? SyncedBool(socket, plugin, $"Socket/{socket.GetInstanceID()}")
+                    : SyncedBool(socket, plugin, socket.menuGlobalParameter, hidden: false);
+            }
             if (GetOptions(socket).NeedsLegacyMode) yield return SyncedBool(socket, plugin, "Legacy");
         }
 
@@ -39,10 +44,10 @@ namespace VF.Plugin {
                 .Select(vf => vf.content).OfType<SpsOptions>().FirstOrDefault() ?? new SpsOptions();
         }
 
-        private static ProvidedParameter SyncedBool(UnityEngine.Component source, PluginBase plugin, string name) {
-            return new ProvidedParameter(Prefix + name, ParameterNamespace.Animator, source, plugin,
+        private static ProvidedParameter SyncedBool(UnityEngine.Component source, PluginBase plugin, string name, bool hidden = true) {
+            return new ProvidedParameter(hidden ? Prefix + name : name, ParameterNamespace.Animator, source, plugin,
                 AnimatorControllerParameterType.Bool) {
-                IsHidden = true,
+                IsHidden = hidden,
                 WantSynced = true
             };
         }

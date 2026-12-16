@@ -1,3 +1,4 @@
+using VF.Component;
 using VF.Service;
 using VF.Utils;
 
@@ -10,6 +11,11 @@ namespace VF.Plugin {
     internal static class SpsMenuParameterNames {
         public static string ForSocket(string blueprintId, VFGameObject avatarObject, VFGameObject socketObject) =>
             $"VF_{UniqueParamService.Hash(blueprintId + "\0" + socketObject.GetPath(avatarObject))}_Socket";
+
+        public static string ForSocket(string blueprintId, VFGameObject avatarObject, VRCFuryHapticSocket socket) =>
+            string.IsNullOrWhiteSpace(socket.menuGlobalParameter)
+                ? ForSocket(blueprintId, avatarObject, socket.owner())
+                : socket.menuGlobalParameter;
 
         public static string ForAuto(string blueprintId) =>
             $"VF_{UniqueParamService.Hash(blueprintId)}_SpsAutoMode";

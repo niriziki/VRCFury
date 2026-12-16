@@ -36,7 +36,8 @@ namespace VF.Plugin {
             // Sockets at the same path get the same name here; the build tells them apart with a
             // suffix that depends on the order it visits them in.
             var ambiguous = avatarObject.GetComponentsInSelfAndChildren<VRCFuryHapticSocket>()
-                .GroupBy(socket => SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, socket.owner()))
+                .Where(socket => socket.addMenuItem)
+                .GroupBy(socket => SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, socket))
                 .Where(group => group.Count() > 1)
                 .Select(group => group.Key)
                 .ToImmutableHashSet();
@@ -44,7 +45,7 @@ namespace VF.Plugin {
             foreach (var item in avatarObject.GetComponentsInSelfAndChildren<VRCFurySpsSocketMenuItem>()) {
                 var socket = item.GetComponent<VRCFuryHapticSocket>();
                 if (socket == null || !socket.addMenuItem) continue;
-                var name = SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, item.owner());
+                var name = SpsMenuParameterNames.ForSocket(blueprintId, avatarObject, socket);
                 if (ambiguous.Contains(name)) {
                     SpsErrors.ReportAmbiguousSocketMenuItem(item.gameObject);
                     continue;

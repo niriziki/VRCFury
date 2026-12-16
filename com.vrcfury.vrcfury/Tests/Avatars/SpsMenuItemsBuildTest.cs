@@ -83,6 +83,17 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void PlacedSocketToggleWithGlobalParameterLeavesTheSpsFolder() {
+            var placed = AddSocket("Placed");
+            placed.menuGlobalParameter = "SharedSocket";
+            PlaceAtRoot(placed.gameObject);
+            AddSocket("Other");
+            Build();
+            Assert.That(SpsBuildTestUtil.FindToggles(avatar, "SharedSocket"), Is.EqualTo(new[] { new[] { "Placed" } }));
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "SPS", "Other"), Is.Not.Null);
+        }
+
+        [Test]
         public void NestedMenuNameLeavesNoEmptySubmenu() {
             var placed = AddSocket("Placed");
             placed.name = "Group/Inner";
