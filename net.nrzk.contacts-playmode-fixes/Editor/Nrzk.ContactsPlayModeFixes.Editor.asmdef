@@ -19,6 +19,16 @@
             "name": "com.vrchat.avatars",
             "expression": "3.11.0-beta.1",
             "define": "VRCSDK_HAS_UNIQUE_EDITOR_PLAYER_IDS"
+        },
+        {
+            "name": "lyuma.av3emulator",
+            "expression": "3.5.0",
+            "define": "AV3EMU_HAS_ADVANCED_CONTACTS"
+        },
+        {
+            "name": "vrchat.blackstartx.gesture-manager",
+            "expression": "3.10.0",
+            "define": "GESTURE_MANAGER_USES_SDK_PLAYER_IDS"
         }
     ],
     "noEngineReferences": false

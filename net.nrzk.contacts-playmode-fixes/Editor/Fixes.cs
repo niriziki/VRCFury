@@ -19,9 +19,13 @@ namespace Nrzk.ContactsPlayModeFixes {
 #if !VRCSDK_HAS_UNIQUE_EDITOR_PLAYER_IDS
             Apply("the contact player ID fix", PlayerIdFix.Apply);
 #endif
+#if !GESTURE_MANAGER_USES_SDK_PLAYER_IDS
             Apply("the Gesture Manager player ID fix", GestureManagerFixes.ApplyPlayerIdFix);
+#endif
             Apply("the Gesture Manager advanced parameter bridge", GestureManagerFixes.ApplyAdvancedParameterBridge);
+#if !AV3EMU_HAS_ADVANCED_CONTACTS
             Apply("the Av3Emulator advanced parameter bridge", Av3EmulatorFixes.Apply);
+#endif
         }
 
         internal static void Apply(string what, Action patch) {
