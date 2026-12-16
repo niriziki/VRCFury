@@ -16,7 +16,7 @@ namespace VF.Menu {
         }
 
         public static bool Get() {
-            return EditorPrefs.GetBool(EditorPref, false);
+            return false; // SPS-NDMF: no menu toggles this, so the value upstream VRCFury left in EditorPrefs is not applied
         }
 
         public static void Run(Action action, string name) {
