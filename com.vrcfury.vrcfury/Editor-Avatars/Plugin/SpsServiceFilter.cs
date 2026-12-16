@@ -70,10 +70,7 @@ namespace VF.Plugin {
             typeof(AnimatorLayerControlOffsetService),
             typeof(SpsLayerControlLocalizeService),
             typeof(FinalizeMenuService),
-            typeof(FixMenuIconTexturesService),
-
-            // ---- Validation (read-only, no side effects) ----
-            typeof(FinalValidationService)
+            typeof(FixMenuIconTexturesService)
         );
 
         public static bool IsAllowed(object service) {
