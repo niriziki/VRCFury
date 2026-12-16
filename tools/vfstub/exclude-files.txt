@@ -24,6 +24,7 @@ Editor-Common/Hooks/UnityFixes/InputFieldOnValidateDuringRefreshHook.cs
 Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
 Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
 Editor-Common/Hooks/DisablePluginsWhenNotUploadingHook.cs
+Editor-Common/Hooks/LegacyHarmonyAppleSilicon.cs
 
 # Editor-Common: registers process-wide for SPS-patched shaders and materials, which only
 # SPSNDMF produces. A second copy would run next to SPSNDMF's on the same shaders and inspectors.

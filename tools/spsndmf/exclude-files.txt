@@ -27,6 +27,9 @@ Editor-Common/Hooks/VrcsdkFixes/AllowSdkControlPanelInPlayModeHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkSavingEverythingOnDomainReloadHook.cs
 Editor-Common/Hooks/VrcsdkFixes/HideUnity2022RecommendationHook.cs
 
+# Replaces the bundled Harmony's native detour layer for the whole process on Apple Silicon
+Editor-Common/Hooks/LegacyHarmonyAppleSilicon.cs
+
 # VRCSDK plugin import settings (AssetPostprocessor registers itself by type)
 Editor-Common/Hooks/VrcsdkFixes/FixOculusSpatializerHook.cs
 
