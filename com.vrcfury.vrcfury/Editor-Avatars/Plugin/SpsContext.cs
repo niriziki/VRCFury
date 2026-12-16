@@ -19,10 +19,10 @@ namespace VF.Plugin {
         public IReadOnlyDictionary<string, string> ParameterRenames { get; set; }
 
         /// <summary>
-        /// Plug and socket objects with the type name upstream's scale check reports them by,
+        /// Plug and socket objects whose scale has to stay valid where Modular Avatar puts them,
         /// captured before the build because it destroys the components.
         /// </summary>
-        public IReadOnlyList<(GameObject owner, string type)> ScaleCheckedOwners { get; set; } = System.Array.Empty<(GameObject owner, string type)>();
+        public IReadOnlyList<GameObject> ScaleCheckedOwners { get; set; } = System.Array.Empty<GameObject>();
 
         /// <summary>
         /// Renderers of plugs that SPS deforms, with the bake root they were baked against, the

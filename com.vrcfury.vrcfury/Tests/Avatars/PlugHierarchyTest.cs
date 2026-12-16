@@ -96,7 +96,7 @@ namespace VF.Tests {
             var body = AddSkinnedMesh("Body", boneA, boneB);
             var plug = AddProxiedPlug(boneB);
 
-            Assert.That(PlugRendererFinder.GetAutoRenderer(plug.gameObject, true), Is.EqualTo(new[] { body }));
+            Assert.That(PlugRendererFinder.GetRenderers(plug), Is.EqualTo(new[] { body }));
         }
 
         [Test]
@@ -112,10 +112,10 @@ namespace VF.Tests {
         public void PlugMovedByReplaceObjectFindsTheMeshOfTheReplacedBone() {
             var body = AddSkinnedMesh("Body", boneA, boneB);
             var obj = NewChild(avatar.transform, "TestPlug", boneB.position);
-            obj.gameObject.AddComponent<VRCFuryHapticPlug>();
+            var plug = obj.gameObject.AddComponent<VRCFuryHapticPlug>();
             obj.gameObject.AddComponent<ModularAvatarReplaceObject>().targetObject.Set(boneB.gameObject);
 
-            Assert.That(PlugRendererFinder.GetAutoRenderer(obj.gameObject, true), Is.EqualTo(new[] { body }));
+            Assert.That(PlugRendererFinder.GetRenderers(plug), Is.EqualTo(new[] { body }));
         }
 
         [Test]
@@ -126,7 +126,7 @@ namespace VF.Tests {
             plug.GetComponent<ModularAvatarBoneProxy>().target = other;
             other.gameObject.AddComponent<ModularAvatarBoneProxy>().target = plug.transform;
 
-            Assert.That(PlugRendererFinder.GetAutoRenderer(plug.gameObject, true), Is.Empty);
+            Assert.That(PlugRendererFinder.GetRenderers(plug), Is.Empty);
         }
 
         [Test]
@@ -141,10 +141,9 @@ namespace VF.Tests {
             merge.prefix = "OF_";
             merge.suffix = "";
             var outfit = AddSkinnedMesh("OutfitMesh", ofTail);
-            var plug = NewChild(ofTail, "TestPlug");
-            plug.gameObject.AddComponent<VRCFuryHapticPlug>();
+            var plug = NewChild(ofTail, "TestPlug").gameObject.AddComponent<VRCFuryHapticPlug>();
 
-            Assert.That(PlugRendererFinder.GetAutoRenderer(plug.gameObject, true), Is.EqualTo(new[] { outfit }));
+            Assert.That(PlugRendererFinder.GetRenderers(plug), Is.EqualTo(new[] { outfit }));
         }
 
         [Test]
@@ -166,8 +165,8 @@ namespace VF.Tests {
 
             BuildWithoutErrors();
 
-            var length = plug.GetComponentsInChildren<VRCContactSender>(true).Single(sender => sender.name == "Length");
-            Assert.That(length.radius, Is.EqualTo(0.15f).Within(0.001f));
+            var envelope = plug.GetComponentsInChildren<VRCContactSender>(true).Single(sender => sender.name == "Sender - Envelope");
+            Assert.That(envelope.height, Is.EqualTo(0.15f).Within(0.001f));
         }
 
         [Test]

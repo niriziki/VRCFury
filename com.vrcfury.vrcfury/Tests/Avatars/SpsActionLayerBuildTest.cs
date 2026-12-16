@@ -10,11 +10,11 @@ using VRC.SDKBase;
 
 namespace VF.Tests {
     /// <summary>
-    /// Full NDMF build (through Transforming) of an avatar where SPS puts two kinds of layers
-    /// into the Action controller: the one-shot init layer of a deforming plug and the layer
-    /// keeping menu-toggled sockets exclusive. The avatar's own Action layers idle in a
-    /// full-body pose and rely on the Action playable staying off until an emote turns it on,
-    /// so nothing SPS adds may turn it on at startup.
+    /// Full NDMF build (through Transforming) of an avatar with a deforming plug and sockets,
+    /// where SPS puts the layer keeping menu-toggled sockets exclusive into the Action
+    /// controller. The avatar's own Action layers idle in a full-body pose and rely on the
+    /// Action playable staying off until an emote turns it on, so nothing SPS adds may turn it
+    /// on at startup.
     /// </summary>
     [Category("VRCFury")]
     public class SpsActionLayerBuildTest {
@@ -78,16 +78,8 @@ namespace VF.Tests {
                 .FirstOrDefault(c => c != null) as AnimatorController;
             Assert.That(action, Is.Not.Null, "no Action controller after build");
 
-            // Both SPS layers have to be there, or the check below passes on an avatar that
-            // never had the two of them in Action.
-            var initialStates = action.layers
-                .Select(l => l.stateMachine.defaultState)
-                .Where(s => s != null)
-                .ToArray();
-            Assert.That(
-                initialStates.Any(s => s.behaviours.OfType<VRCAvatarParameterDriver>()
-                    .Any(d => d.parameters.Any(p => p.type == VRC_AvatarParameterDriver.ChangeType.Random))),
-                Is.True, "the plug's player ID is no longer generated at startup");
+            // The SPS layer has to be there, or the check below passes on an avatar that never
+            // had it in Action.
             Assert.That(action.layers.Any(l => l.name.Contains("Socket Exclusivity")),
                 Is.True, "the sockets are no longer kept exclusive");
 

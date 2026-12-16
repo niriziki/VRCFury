@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using nadena.dev.ndmf;
 using UnityEngine;
 using VF.Feature.Base;
@@ -14,9 +13,10 @@ namespace VF.Plugin {
      * that swap them. Other NDMF plugins find the materials they were configured for through
      * NDMF's ObjectRegistry, so every copy is recorded there as a replacement of the material
      * it was made from. SpsExternalAnimationRewritePass goes through the same configureMaterial,
-     * which covers the copies it makes after Modular Avatar as well. Copies that upstream puts on
-     * other renderers (such as for post-bake actions) do not go through it, so RegisterCopies
-     * reads them from upstream's clone records once the build is done.
+     * which covers the copies it makes after Modular Avatar as well. A material that upstream
+     * copied earlier in the same build is not where the chain starts, so its patched copy, and
+     * the copies upstream puts on other renderers (such as for post-bake actions), are recorded
+     * by RegisterCopies against what each renderer slot held before the build.
      */
     [VFService]
     internal class SpsMaterialOriginService {
@@ -31,24 +31,23 @@ namespace VF.Plugin {
             }
         }
 
-        private static readonly FieldInfo cloneOriginalsField = typeof(VrcfObjectCloner)
-            .GetField("cloneOriginals", BindingFlags.NonPublic | BindingFlags.Static);
-
-        internal static void RegisterCopies(GameObject avatarObject) {
-            if (cloneOriginalsField == null) {
-                throw new Exception("VrcfObjectCloner.cloneOriginals was not found");
-            }
-            var cloneOriginals = (Dictionary<UnityEngine.Object, UnityEngine.Object>)cloneOriginalsField.GetValue(null);
-
-            void Register(UnityEngine.Object copy) {
-                if (!cloneOriginals.TryGetValue(copy, out var original) || original == null) return;
-                Register(original);
-                ObjectRegistry.TryRegisterReplacedObject(ObjectRegistry.GetReference(original), copy);
-            }
-
+        internal static Dictionary<GameObject, Material[]> CaptureMaterials(GameObject avatarObject) {
+            var materials = new Dictionary<GameObject, Material[]>();
             foreach (var renderer in avatarObject.GetComponentsInChildren<Renderer>(true)) {
-                foreach (var mat in renderer.sharedMaterials) {
-                    if (mat != null) Register(mat);
+                materials[renderer.gameObject] = renderer.sharedMaterials;
+            }
+            return materials;
+        }
+
+        internal static void RegisterCopies(GameObject avatarObject, IReadOnlyDictionary<GameObject, Material[]> materialsBefore) {
+            foreach (var renderer in avatarObject.GetComponentsInChildren<Renderer>(true)) {
+                if (!materialsBefore.TryGetValue(renderer.gameObject, out var before)) continue;
+                var after = renderer.sharedMaterials;
+                for (var slot = 0; slot < Math.Min(before.Length, after.Length); slot++) {
+                    if (before[slot] == null || after[slot] == null || after[slot] == before[slot]) continue;
+                    // A material that the build swapped in from an asset is not a copy of what it replaced.
+                    if (!VrcfObjectFactory.DidCreate(after[slot])) continue;
+                    ObjectRegistry.TryRegisterReplacedObject(ObjectRegistry.GetReference(before[slot]), after[slot]);
                 }
             }
         }
@@ -67,7 +66,7 @@ namespace VF.Plugin {
                 var result = configureMaterial(slotNum, mat);
                 var bake = GetBake(result);
                 if (bake != null) bakes.Add(bake);
-                if (result != null && result != mat) {
+                if (result != null && result != mat && !VrcfObjectFactory.DidCreate(mat)) {
                     ObjectRegistry.TryRegisterReplacedObject(ObjectRegistry.GetReference(mat), result);
                 }
                 return result;

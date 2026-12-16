@@ -6,6 +6,7 @@ using nadena.dev.ndmf;
 using UnityEditor;
 using UnityEngine;
 using VF.Builder;
+using VF.Builder.Haptics;
 using VF.Component;
 using VF.Injector;
 using VF.Inspector;
@@ -61,21 +62,23 @@ namespace VF.Plugin.Passes {
             var spsCtx = context.GetState<SpsContext>();
             spsCtx.Injector = injector;
             spsCtx.AvatarOutput = output;
-            if (BuildTargetUtils.IsDesktop()) {
-                spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
-                    .Where(plug => !plug.fromSpsForAll)
-                    .Select(plug => (plug.gameObject, "plug"))
-                    .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
-                        .Where(socket => !socket.fromSpsForAll)
-                        .Select(socket => (socket.gameObject, "socket")))
-                    .ToList();
-            }
 
             // Modular Avatar moves these later, and the plug has to be measured where it ends up.
             MaHierarchyResolver.AlignToBoneProxyTargets(avatarVf,
                 avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true).Select(plug => plug.owner()));
 
+            if (BuildTargetUtils.IsDesktop()) {
+                spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
+                    .Select(plug => plug.gameObject)
+                    .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
+                        .Select(socket => socket.gameObject)
+                        // Upstream moves a socket whose scale is invalid here out to the avatar root.
+                        .Where(HasValidScale))
+                    .ToList();
+            }
+
             var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
+            var materialsBefore = SpsMaterialOriginService.CaptureMaterials(avatarObj);
 
             // Run VRCFury's full build pipeline
             try {
@@ -90,9 +93,18 @@ namespace VF.Plugin.Passes {
                 injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
             }
 
-            SpsMaterialOriginService.RegisterCopies(avatarObj);
+            SpsMaterialOriginService.RegisterCopies(avatarObj, materialsBefore);
             SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
             spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
+        }
+
+        private static bool HasValidScale(GameObject owner) {
+            try {
+                HapticUtils.AssertValidScale(owner);
+                return true;
+            } catch (System.Exception) {
+                return false;
+            }
         }
 
         private static readonly FieldInfo bakeResultsField = typeof(BakeHapticPlugsService)
@@ -110,8 +122,7 @@ namespace VF.Plugin.Passes {
                 var skin = rewrite.skin;
                 if (skin == null || bakeRoot == null) continue;
                 var worldLength = bakeResults.Values.First(r => r.bakeRoot == bakeRoot).worldLength;
-                var mesh = skin.GetMesh();
-                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x, mesh == null ? 0 : mesh.vertexCount));
+                result.Add((skin, bakeRoot, worldLength / bakeRoot.worldScale.x, skin.GetVertexCount()));
             }
             return result;
         }

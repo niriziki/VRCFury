@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using nadena.dev.ndmf;
 using UnityEngine;
 using VF.Builder.Haptics;
@@ -20,11 +19,11 @@ namespace VF.Plugin.Passes {
             var spsCtx = context.GetState<SpsContext>();
             if (spsCtx.Injector == null) return;
 
-            foreach (var (owner, type) in spsCtx.ScaleCheckedOwners) {
+            foreach (var owner in spsCtx.ScaleCheckedOwners) {
                 if (owner == null) continue;
                 using (ErrorReport.WithContextObject(owner)) {
                     try {
-                        HapticUtils.AssertValidScale(owner, type);
+                        HapticUtils.AssertValidScale(owner);
                     } catch (Exception e) {
                         ErrorReport.ReportException(e);
                     }
@@ -33,14 +32,13 @@ namespace VF.Plugin.Passes {
 
             foreach (var (renderer, bakeRoot, localLength, vertexCount) in spsCtx.DeformedRenderers) {
                 if (renderer == null) continue;
-                var mesh = renderer.GetMesh();
+                var mesh = renderer.GetAssignedMesh();
                 if (mesh != null && mesh.vertexCount != vertexCount && vertexCount > 0) {
                     SpsErrors.ReportPlugVertexCountChanged(renderer.gameObject);
                 }
                 if (bakeRoot == null) continue;
                 SpsConfigurer.ExtendBoundsForSps(renderer, bakeRoot, localLength * bakeRoot.transform.lossyScale.x);
-                if (renderer is SkinnedMeshRenderer skin
-                    && !skin.sharedMaterials.Any(mat => DpsConfigurer.IsDps(mat) || TpsConfigurer.IsTps(mat))) {
+                if (renderer is SkinnedMeshRenderer skin && !TpsUtils.HasDpsOrTpsMaterial(skin)) {
                     skin.updateWhenOffscreen = false;
                 }
             }

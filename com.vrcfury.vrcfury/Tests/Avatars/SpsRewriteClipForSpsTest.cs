@@ -58,14 +58,16 @@ namespace VF.Tests {
             patchedSlots = new List<int>();
 
             // RewriteClipForSps only touches avatarBindingStateService (for material
-            // slot parsing, which is stateless) and the plug's enabled parameter, which
-            // the build has already created by the time external clips are rewritten,
-            // so uninitialized instances with those two fields filled in suffice.
+            // slot parsing, which is stateless), bindingReport (which only collects the
+            // retargeting report) and the plug's enabled parameter, which the build has
+            // already created by the time external clips are rewritten, so uninitialized
+            // instances with those fields filled in suffice.
             bake = (BakeHapticPlugsService)FormatterServices.GetUninitializedObject(typeof(BakeHapticPlugsService));
             var bindingState = (AvatarBindingStateService)FormatterServices.GetUninitializedObject(typeof(AvatarBindingStateService));
             const System.Reflection.BindingFlags flags =
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
             typeof(BakeHapticPlugsService).GetField("avatarBindingStateService", flags).SetValue(bake, bindingState);
+            typeof(BakeHapticPlugsService).GetField("bindingReport", flags).SetValue(bake, new AnimationBindingReportService());
             typeof(BakeHapticPlugsService).GetField("enabledWeights", flags).SetValue(bake,
                 new Dictionary<VRCFuryHapticPlug, VFAParam> {
                     [plugComponent] = VFController.Create().GetOrCreateFloat(EnabledParameter),
@@ -80,6 +82,7 @@ namespace VF.Tests {
                     patchedSlots.Add(slot);
                     return patchedMat;
                 },
+                shouldPatchMaterial = slot => true,
             };
             targets = new Dictionary<string, VFGameObject> {
                 ["Plug"] = plug,
