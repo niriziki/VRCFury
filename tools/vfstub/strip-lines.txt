@@ -5,6 +5,9 @@
 # patches the same Unity/VRCSDK methods; the stub must not stack a second copy on them.
 Editor-Common/Hooks/PreventComponentDeletionHook.cs :: [VFInit]
 
+# The VF.Hooks.VrcsdkFixes namespace does not exist in the stub: all of its files are excluded and the hook uses none of its types.
+Editor-Avatars/Hooks/VRCFuryAvatarHook.cs :: using VF.Hooks.VrcsdkFixes;
+
 # Hierarchy/"+" menu entries would sit next to SPSNDMF's and read as if VRCFury itself were installed.
 Editor-Common/Menu/MenuItems.cs :: gameObject.Add("spsMenuItem.createSpsSocket", SpsMenuItem.RunSocket);
 Editor-Common/Menu/MenuItems.cs :: gameObject.Add("spsMenuItem.createSpsPlug", SpsMenuItem.RunPlug);
