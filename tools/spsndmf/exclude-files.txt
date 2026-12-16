@@ -67,3 +67,7 @@ Tests/Avatars/CacheBlendTreeEditorParameterRangesHookTest.cs
 Tests/Avatars/UploadDebugInfoMenuItemTest.cs
 Tests/FixMissingScriptsHookTest.cs
 Tests/FixOculusSpatializerHookTest.cs
+
+# Tests that expect menu entries this package does not register (play mode, dev mode, Toggle, Global Collider, Touch Zone)
+Tests/MenuItemsTest.cs
+Tests/Avatars/AddComponentMenuTest.cs
