@@ -2,6 +2,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using VF.Exceptions;
+using VF.Hooks;
 using VF.Menu;
 using VF.Model.Feature;
 using VRC.SDK3.Avatars.Components;
@@ -65,6 +66,14 @@ namespace VF.Tests {
             } finally {
                 Object.DestroyImmediate(stray);
             }
+        }
+
+        [Test]
+        public void MenuFilterTellsWhetherRegisteredMenusAreGone() {
+            var registered = MenuItems.GetToolsPath(MenuItems.Sps, "menuItems.createSocket");
+            EditorMenuHook.RefreshCommandMenus();
+            Assert.That(SpsMenuFilter.AnyMissing(new[] { registered }), Is.False);
+            Assert.That(SpsMenuFilter.AnyMissing(new[] { registered, registered + " (none)" }), Is.True);
         }
     }
 }
