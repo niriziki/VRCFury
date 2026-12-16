@@ -8,7 +8,7 @@ namespace VF.Component {
     internal class VRCFurySpsModeMenuItem : MenuSourceComponent {
         public enum Mode {
             Auto,
-            LegacySupport
+            [InspectorName("Legacy Mode")] LegacySupport
         }
 
         public Mode mode;

@@ -86,7 +86,7 @@ namespace VF.Tests {
             AddSocket("Other");
             Assert.That(SpsMenuPreview.ForMode(AddMode(VRCFurySpsModeMenuItem.Mode.Auto)).name, Is.EqualTo("<b>Auto</b>"));
             Assert.That(SpsMenuPreview.ForMode(AddMode(VRCFurySpsModeMenuItem.Mode.LegacySupport)).name,
-                Does.StartWith("<b>Legacy Support</b>"));
+                Is.EqualTo("<b>Legacy Mode</b>"));
         }
 
         [Test]
@@ -124,7 +124,7 @@ namespace VF.Tests {
             var names = Names(menu);
             Assert.That(names, Has.Length.EqualTo(2));
             Assert.That(names[0], Is.EqualTo("B"));
-            Assert.That(names[1], Does.StartWith("<b>Legacy Support</b>"));
+            Assert.That(names[1], Is.EqualTo("<b>Legacy Mode</b>"));
             Assert.That(icon, Is.Not.Null, "the SPS folder has a default icon");
         }
 

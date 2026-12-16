@@ -69,7 +69,7 @@ namespace VF.Inspector {
         public override VisualElement CreateInspectorGUI() {
             var c = new VisualElement();
             c.Add(new IMGUIContainer(() => EditorGUILayout.HelpBox(
-                "SPS Mode Menu Item places the Auto or Legacy Support toggle of the SPS menu," +
+                "SPS Mode Menu Item places the Auto or Legacy Mode toggle of the SPS menu," +
                 " working like a MA Menu Item: its menu position is where this object sits in the menu tree.",
                 MessageType.None)));
             c.Add(VRCFuryEditorUtils.Prop(serializedObject.FindProperty("mode"), "Toggle"));

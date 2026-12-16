@@ -20,7 +20,7 @@ namespace VF.Plugin {
      */
     internal static class SpsMenuPreview {
         private const string AutoLabel = "<b>Auto</b>";
-        private const string LegacyLabel = "<b>Legacy Support</b>\n<size=20>DPS/TPS/SPS1/SPS2\nOne socket at a time";
+        private const string LegacyLabel = "<b>Legacy Mode</b>";
 
         // Modular Avatar asks again whenever its preview refreshes, so each SPS Menus keeps one menu.
         private static readonly ConditionalWeakTable<VRCFurySpsMenus, VRCExpressionsMenu[]> previewMenus =
