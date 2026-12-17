@@ -87,6 +87,8 @@ namespace VF.Plugin.Passes {
                 // A half-built result must not reach SpsOutputPass or the passes after Modular Avatar.
                 spsCtx.Injector = null;
                 spsCtx.AvatarOutput = null;
+                foreach (var item in avatarObj.GetComponentsInChildren<VRCFurySpsSocketMenuItem>(true)) item.builtControl = null;
+                foreach (var item in avatarObj.GetComponentsInChildren<VRCFurySpsModeMenuItem>(true)) item.builtControl = null;
                 throw;
             } finally {
                 // The build nulls every Animator's humanoid Avatar and only restores it at its end.

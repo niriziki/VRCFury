@@ -7,6 +7,7 @@ using UnityEngine;
 using VF.Builder.Haptics;
 using VF.Component;
 using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Avatars.ScriptableObjects;
 using VRC.SDK3.Dynamics.Contact.Components;
 
 namespace VF.Tests {
@@ -71,6 +72,33 @@ namespace VF.Tests {
             var menu = avatar.GetComponent<VRCAvatarDescriptor>().expressionsMenu;
             Assert.That(menu == null || menu.controls.All(c => c.name != "SpsMenus"),
                 "the SPS Menus component showed up as an empty menu folder");
+        }
+
+        [Test]
+        public void FailedBuildLeavesNoToggleBehind() {
+            // A deforming plug with no mesh to deform cannot be built.
+            var plugObj = new GameObject("PlugWithoutMesh");
+            plugObj.transform.SetParent(avatar.transform, false);
+            plugObj.AddComponent<VRCFuryHapticPlug>();
+
+            var socketObj = new GameObject("Socket");
+            socketObj.transform.SetParent(avatar.transform, false);
+            socketObj.AddComponent<VRCFuryHapticSocket>();
+            socketObj.AddComponent<ModularAvatarMenuInstaller>();
+            // What a build that fails only after its menu is finished has left on the component.
+            socketObj.AddComponent<VRCFurySpsSocketMenuItem>().builtControl = new VRCExpressionsMenu.Control {
+                name = "LeftBehind",
+                type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                parameter = new VRCExpressionsMenu.Control.Parameter { name = "NotHandedOver" }
+            };
+
+            var errors = SpsBuildTestUtil.Build(avatar);
+            Assert.That(errors.Any(e => e.TheError.Severity >= ErrorSeverity.Error), Is.True,
+                "the plug was expected to fail the build");
+
+            // Modular Avatar blanks the parameter of such a toggle, so it is found by its name.
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "LeftBehind"), Is.Null,
+                "the menu got a toggle for a parameter that SPS never handed over");
         }
 
         [Test]
