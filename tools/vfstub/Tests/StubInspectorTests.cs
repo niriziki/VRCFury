@@ -22,15 +22,30 @@ namespace VfStubTests {
         private VisualElement host;
         private EditorWindow window;
         private GameObject avatar;
+        private string previousLanguage;
+
+        // Each package keeps its own copy of the language selection.
+        private static readonly Type[] Locales = {
+            Type.GetType("VF.Localization.VFLocale, VRCFury-Editor-Common"),
+            Type.GetType("SpsNdmf.Localization.VFLocale, SPSNDMF-Editor-Common"),
+        };
+
+        private static void SetLanguage(string language) {
+            foreach (var locale in Locales) locale.GetMethod("SetLanguage").Invoke(null, new object[] { language });
+        }
 
         [OneTimeSetUp]
         public void OpenWindow() {
+            // The labels and menu paths asserted here are the English ones.
+            previousLanguage = (string)Locales[0].GetProperty("LanguageOverride").GetValue(null);
+            SetLanguage("en");
             host = StubTestUtil.OpenHost(out window);
         }
 
         [OneTimeTearDown]
         public void CloseWindow() {
             StubTestUtil.CloseHost(host, window);
+            SetLanguage(previousLanguage);
         }
 
         [SetUp]
@@ -103,7 +118,7 @@ namespace VfStubTests {
             var labels = StubTestUtil.Labels(host).ToList();
             Assert.That(StubTestUtil.Host(host, socket).GetType().FullName, Is.EqualTo("VF.Inspector.VRCFuryHapticSocketEditor"));
             // The brand badge is only overlaid on the Inspector window's own header; a hosted editor shows the title.
-            Assert.That(labels, Does.Contain("SPS Socket (VRCFuryStub)"));
+            Assert.That(labels, Does.Contain("SPS Socket"));
             Assert.That(labels, Has.None.Contains("Failed to render editor"));
             Assert.That(labels, Has.None.Contains("not available in this type of project"));
 
@@ -111,7 +126,7 @@ namespace VfStubTests {
             yield return Show(plug);
             labels = StubTestUtil.Labels(host).ToList();
             Assert.That(StubTestUtil.Host(host, plug).GetType().FullName, Is.EqualTo("VF.Inspector.VRCFuryHapticPlugEditor"));
-            Assert.That(labels, Does.Contain("SPS Plug (VRCFuryStub)"));
+            Assert.That(labels, Does.Contain("SPS Plug"));
             Assert.That(labels, Has.None.Contains("Failed to render editor"));
         }
 
@@ -359,6 +374,9 @@ namespace VfStubTests {
 
         [Test]
         public void MenusLiveUnderTheStubPrefixOnly() {
+            // The menus follow a language change on a later editor tick.
+            Type.GetType("VF.Hooks.EditorMenuHook, VRCFury-Editor-Common")
+                .GetMethod("RefreshMenus", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
             Assert.That(Unsupported.GetSubmenus("GameObject").Where(m => m.Contains("VRCFury")), Is.Empty);
             var mine = Unsupported.GetSubmenus("Tools").Where(m => m.Contains("VRCFury")).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             Assert.That(mine, Is.EqualTo(new[] {
