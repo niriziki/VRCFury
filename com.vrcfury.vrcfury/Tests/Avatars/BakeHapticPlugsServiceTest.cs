@@ -482,6 +482,7 @@ namespace VF.Tests {
             injector.Set("avatarObject", root.asVf());
             injector.Set("componentObject", new Func<VFGameObject>(() => root));
             injector.Set(typeof(VRCAvatarDescriptor), avatar);
+            injector.Set(typeof(VF.Plugin.IAvatarOutput), new VF.Plugin.DescriptorAvatarOutput(avatar));
             injector.Set(new GlobalsService { avatarObject = root });
             var plug = root.AddComponent<VRCFuryHapticPlug>();
             var rendererObject = GameObjects.Create("Renderer", root);

@@ -283,6 +283,8 @@ void ProcessCsFile(string filePath, Dictionary<string, string> guidMap, Transfor
     content = content.Replace("Component/VRCFury/", "Component/SPSNDMF/");
     // Asset paths into this package
     content = content.Replace("Packages/com.vrcfury.vrcfury/", "Packages/net.nrzk.spsndmf/");
+    // The package name inside a shader that a test writes
+    content = content.Replace("\"\"com.vrcfury.vrcfury\"\"", "\"\"net.nrzk.spsndmf\"\"");
 
     content = ReplaceGuids(content, guidMap);
 
