@@ -10,6 +10,7 @@ using VF.Component;
 using VF.Model;
 using VF.Model.StateAction;
 using VF.Plugin;
+using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 
 namespace VF.Tests {
@@ -127,6 +128,7 @@ namespace VF.Tests {
 
         [Test]
         public void MaterialSwappedInAndThenChangedIsTracedToTheSwappedInMaterial() {
+            if (!BuildTargetUtils.IsDesktop()) Assert.Ignore("Requires desktop SPS baking");
             var otherRenderer = NewChild("OtherMesh").AddComponent<SkinnedMeshRenderer>();
             otherRenderer.sharedMesh = plugMesh;
             otherRenderer.sharedMaterials = new[] { plugMat };

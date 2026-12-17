@@ -6,6 +6,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VF.Builder.Haptics;
 using VF.Component;
+using VF.Utils;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
 using VRC.SDK3.Dynamics.Contact.Components;
@@ -76,29 +77,54 @@ namespace VF.Tests {
 
         [Test]
         public void FailedBuildLeavesNoToggleBehind() {
+            if (!BuildTargetUtils.IsDesktop()) Assert.Ignore("Requires desktop SPS baking");
+
             // A deforming plug with no mesh to deform cannot be built.
             var plugObj = new GameObject("PlugWithoutMesh");
             plugObj.transform.SetParent(avatar.transform, false);
             plugObj.AddComponent<VRCFuryHapticPlug>();
 
+            // What a build that fails only after its menu is finished has left on the components.
             var socketObj = new GameObject("Socket");
             socketObj.transform.SetParent(avatar.transform, false);
             socketObj.AddComponent<VRCFuryHapticSocket>();
             socketObj.AddComponent<ModularAvatarMenuInstaller>();
-            // What a build that fails only after its menu is finished has left on the component.
-            socketObj.AddComponent<VRCFurySpsSocketMenuItem>().builtControl = new VRCExpressionsMenu.Control {
-                name = "LeftBehind",
-                type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                parameter = new VRCExpressionsMenu.Control.Parameter { name = "NotHandedOver" }
+            socketObj.AddComponent<VRCFurySpsSocketMenuItem>().builtControl = LeftBehind("LeftBehindSocket");
+
+            var modeObj = new GameObject("Mode");
+            modeObj.transform.SetParent(avatar.transform, false);
+            modeObj.AddComponent<ModularAvatarMenuInstaller>();
+            modeObj.AddComponent<VRCFurySpsModeMenuItem>().builtControl = LeftBehind("LeftBehindMode");
+
+            var otherObj = new GameObject("NotSps");
+            otherObj.transform.SetParent(avatar.transform, false);
+            otherObj.AddComponent<ModularAvatarMenuInstaller>();
+            otherObj.AddComponent<ModularAvatarMenuItem>().Control = new VRCExpressionsMenu.Control {
+                type = VRCExpressionsMenu.Control.ControlType.Button,
+                parameter = new VRCExpressionsMenu.Control.Parameter { name = "" }
             };
 
             var errors = SpsBuildTestUtil.Build(avatar);
-            Assert.That(errors.Any(e => e.TheError.Severity >= ErrorSeverity.Error), Is.True,
+            // The exception names the plug it was building; the rest of its text is translated.
+            Assert.That(errors.Any(e => e.TheError.Severity >= ErrorSeverity.Error
+                    && e.TheError.ToMessage().Contains(plugObj.name)), Is.True,
                 "the plug was expected to fail the build");
 
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "NotSps"), Is.Not.Null,
+                "the menu lost an item that has nothing to do with SPS");
             // Modular Avatar blanks the parameter of such a toggle, so it is found by its name.
-            Assert.That(SpsBuildTestUtil.FindControl(avatar, "LeftBehind"), Is.Null,
-                "the menu got a toggle for a parameter that SPS never handed over");
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "LeftBehindSocket"), Is.Null,
+                "the menu got a socket toggle for a parameter that SPS never handed over");
+            Assert.That(SpsBuildTestUtil.FindControl(avatar, "LeftBehindMode"), Is.Null,
+                "the menu got a mode toggle for a parameter that SPS never handed over");
+        }
+
+        private static VRCExpressionsMenu.Control LeftBehind(string name) {
+            return new VRCExpressionsMenu.Control {
+                name = name,
+                type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                parameter = new VRCExpressionsMenu.Control.Parameter { name = "NotHandedOver" }
+            };
         }
 
         [Test]
