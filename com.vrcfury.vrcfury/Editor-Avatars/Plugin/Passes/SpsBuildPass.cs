@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using nadena.dev.ndmf;
@@ -52,7 +51,8 @@ namespace VF.Plugin.Passes {
             var containerPath = AssetDatabase.GetAssetPath(context.AssetContainer);
             if (string.IsNullOrEmpty(containerPath))
                 throw new System.Exception("SPS-NDMF requires NDMF AssetSaver (got null AssetContainer).");
-            TmpFilePackage.TmpDirPath = Path.Combine(Path.GetDirectoryName(containerPath), "spsndmf-temp");
+            // Upstream compares the paths below this with asset paths, which always use forward slashes.
+            TmpFilePackage.TmpDirPath = containerPath.Substring(0, containerPath.LastIndexOf('/')) + "/spsndmf-temp";
 
             var avatarVf = avatarObj.asVf();
             var output = new NdmfAvatarOutput(avatar);
