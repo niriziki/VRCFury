@@ -6,6 +6,7 @@
 # VRCSDK bug workarounds (Harmony patches; SPS-NDMF applies no patches outside its allow-list)
 Editor-Avatars/Hooks/VrcsdkFixes/AbortAfterClearingUnownedAvatarHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/AllowMissingAnimatorHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/AllowTooManyParametersHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/CacheDynamicsParameterLookupHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/DisableColliderUpdateInPlayModeHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/FixContactManagerStopwatchNull.cs
@@ -23,9 +24,13 @@ Editor-Avatars/Hooks/VrcsdkFixes/FixTestUploadThumbnailErrorHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/RefreshContactReceiverInspectorHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/RemoveDeadEditorsHook.cs
 Editor-Avatars/Hooks/VrcsdkFixes/SkipTmpEssentialsPromptHook.cs
+Editor-Avatars/Hooks/VrcsdkFixes/SuppressBlueprintWarningHook.cs
 Editor-Common/Hooks/VrcsdkFixes/AllowSdkControlPanelInPlayModeHook.cs
+Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkNonenglishLocaleCrashHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkSavingEverythingOnDomainReloadHook.cs
 Editor-Common/Hooks/VrcsdkFixes/HideUnity2022RecommendationHook.cs
+Editor-Common/Hooks/VrcsdkFixes/HideXrSettingsHook.cs
+Editor-Common/Hooks/VrcsdkFixes/SuppressAmplitudeErrorsHook.cs
 
 # Replaces the bundled Harmony's native detour layer for the whole process on Apple Silicon
 Editor-Common/Hooks/LegacyHarmonyAppleSilicon.cs
@@ -37,15 +42,23 @@ Editor-Common/Hooks/VrcsdkFixes/FixOculusSpatializerHook.cs
 Editor-Avatars/Hooks/UnityFixes/FixAnimatorPreviewBreakingInPlayModeHook.cs
 Editor-Common/Utils/AnimatorControllerToolHelper.cs
 Editor-Avatars/Hooks/UnityFixes/UnpackWarningHook.cs
+Editor-Avatars/Hooks/PrefabFixHook.cs
+Editor-Avatars/PreSaveVerifier.cs
 Editor-Common/Hooks/UnityFixes/CacheBlendTreeEditorParameterRangesHook.cs
 Editor-Common/Hooks/UnityFixes/CompactCollapsedInspectorHeadersHook.cs
+Editor-Common/Hooks/UnityFixes/DisableAutoSaveHook.cs
+Editor-Common/Hooks/UnityFixes/DoNotImportBadPackagesHook.cs
+Editor-Common/Hooks/UnityFixes/FixAnimatorLayerScrollHook.cs
 Editor-Common/Hooks/UnityFixes/FixBlendTreeParameterSyncHook.cs
 Editor-Common/Hooks/UnityFixes/FixMissingScriptsHook.cs
 Editor-Common/Hooks/UnityFixes/FixNullTransformAccessArrayWarningHook.cs
+Editor-Common/Hooks/UnityFixes/FixUnityWakeUpExceptionHook.cs
 Editor-Common/Hooks/UnityFixes/FocusProjectOnAssetPingHook.cs
 Editor-Common/Hooks/UnityFixes/InputFieldOnValidateDuringRefreshHook.cs
 Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
+Editor-Common/Hooks/UnityFixes/PreventStateDragInLiveLinkHook.cs
 Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
+Editor-Common/Hooks/UnityFixes/SetPlayModeSettingsHook.cs
 
 # Patches into third-party assets (Av3Emulator, Gesture Manager, Thry, Wholesome, Poiyomi/lilToon/UdonSharp)
 Editor-Avatars/Hooks/Av3EmuFixes/Av3EmuSyncTimeFixHook.cs

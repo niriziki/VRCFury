@@ -11,18 +11,27 @@ PublicApi/Components/FuryToggle.cs
 # Editor-Common: outside the Plug/Socket inspector closure. Same set SPSNDMF drops.
 Editor-Common/Hooks/VrcsdkFixes/AllowSdkControlPanelInPlayModeHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixOculusSpatializerHook.cs
+Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkNonenglishLocaleCrashHook.cs
 Editor-Common/Hooks/VrcsdkFixes/FixVrcsdkSavingEverythingOnDomainReloadHook.cs
 Editor-Common/Hooks/VrcsdkFixes/HideUnity2022RecommendationHook.cs
+Editor-Common/Hooks/VrcsdkFixes/HideXrSettingsHook.cs
+Editor-Common/Hooks/VrcsdkFixes/SuppressAmplitudeErrorsHook.cs
 Editor-Common/Utils/AnimatorControllerToolHelper.cs
 Editor-Common/Hooks/UnityFixes/CacheBlendTreeEditorParameterRangesHook.cs
 Editor-Common/Hooks/UnityFixes/CompactCollapsedInspectorHeadersHook.cs
+Editor-Common/Hooks/UnityFixes/DisableAutoSaveHook.cs
+Editor-Common/Hooks/UnityFixes/DoNotImportBadPackagesHook.cs
+Editor-Common/Hooks/UnityFixes/FixAnimatorLayerScrollHook.cs
 Editor-Common/Hooks/UnityFixes/FixBlendTreeParameterSyncHook.cs
 Editor-Common/Hooks/UnityFixes/FixMissingScriptsHook.cs
 Editor-Common/Hooks/UnityFixes/FixNullTransformAccessArrayWarningHook.cs
+Editor-Common/Hooks/UnityFixes/FixUnityWakeUpExceptionHook.cs
 Editor-Common/Hooks/UnityFixes/FocusProjectOnAssetPingHook.cs
 Editor-Common/Hooks/UnityFixes/InputFieldOnValidateDuringRefreshHook.cs
 Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
+Editor-Common/Hooks/UnityFixes/PreventStateDragInLiveLinkHook.cs
 Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
+Editor-Common/Hooks/UnityFixes/SetPlayModeSettingsHook.cs
 Editor-Common/Hooks/DisablePluginsWhenNotUploadingHook.cs
 Editor-Common/Hooks/LegacyHarmonyAppleSilicon.cs
 
