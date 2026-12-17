@@ -126,6 +126,33 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void MaterialSwappedInAndThenChangedIsTracedToTheSwappedInMaterial() {
+            var otherRenderer = NewChild("OtherMesh").AddComponent<SkinnedMeshRenderer>();
+            otherRenderer.sharedMesh = plugMesh;
+            otherRenderer.sharedMaterials = new[] { plugMat };
+            plugRenderer.GetComponent<VRCFuryHapticPlug>().postBakeActions = new State { actions = {
+                new MaterialAction {
+                    renderer = otherRenderer,
+                    materialIndex = 0,
+                    mat = otherMat,
+                },
+                new MaterialPropertyAction {
+                    renderer2 = otherRenderer.gameObject,
+                    propertyName = "_Glossiness",
+                    propertyType = MaterialPropertyAction.Type.Float,
+                    value = 0.9f,
+                }
+            } };
+
+            var context = Build();
+
+            var result = otherRenderer.sharedMaterials[0];
+            Assert.That(result.GetFloat("_Glossiness"), Is.EqualTo(0.9f).Within(0.001f),
+                "the post-bake action did not change the material");
+            AssertTracedTo(context, result, otherMat);
+        }
+
+        [Test]
         public void MaterialSwappedInByAnAnimationIsTracedToItsOriginal() {
             var clip = new AnimationClip { name = "PlugMaterialSwap" };
             AnimationUtility.SetObjectReferenceCurve(

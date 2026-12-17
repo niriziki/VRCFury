@@ -95,7 +95,7 @@ namespace VF.Plugin.Passes {
                 injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
             }
 
-            SpsMaterialOriginService.RegisterCopies(avatarObj, materialsBefore);
+            injector.GetService<SpsMaterialOriginService>().RegisterCopies(materialsBefore);
             SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
             spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
         }
