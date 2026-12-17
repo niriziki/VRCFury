@@ -45,7 +45,7 @@ var editorRewrites = new (string Old, string New)[]
     ("\"ProjectSettings/SpsNdmfPrefabInstanceMode.asset\"", "\"ProjectSettings/VfStubPrefabInstanceMode.asset\""),
     // VRCFPackageUtils.Version: upstream package.json GUID -> the stub's package.json GUID
     ("GetVersionFromGuid(\"da4518ec79a04334b86a18805f1b8d24\")", $"GetVersionFromGuid(\"{stubPackageGuid}\")"),
-    ("new Label(\"SPSNDMF\")", "new Label(\"VRCFuryStub\")"),
+    ("label.text = \"SPSNDMF\";", "label.text = \"VRCFuryStub\";"),
 };
 
 // Everything in the shipped editor code that runs on load or registers itself globally. The

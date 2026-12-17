@@ -9,8 +9,9 @@ namespace VF.Hooks {
         protected override bool UsesBuildContext => false;
 
         protected override void Process(VFGameObject obj) {
-            // SPS-NDMF: VRCFury auto-build disabled, NDMF handles SPS processing
-            return;
+            if (Application.isPlaying && !PlayModeMenuItem.Get()) return;
+            if (IsActuallyUploadingHook.Get() && !UseInUploadMenuItem.Get()) return;
+            VRCFuryBuilder.RunMain(obj);
         }
     }
 }

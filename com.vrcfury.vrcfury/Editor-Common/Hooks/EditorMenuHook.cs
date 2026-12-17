@@ -48,7 +48,8 @@ namespace VF.Hooks {
             LanguageChanged += ScheduleMenuRefresh;
             if (Reflection.MenuChangedAddHandler != null) {
                 Action onMenuChange = () => {
-                    if (!addedThisFrame) SpsMenuFilter.WhenAnyMissing(componentMenuPaths.Concat(commandMenuPaths), ScheduleMenuRefresh); // SPS-NDMF
+                    if (!addedThisFrame) { SpsMenuFilter.WhenAnyMissing(componentMenuPaths.Concat(commandMenuPaths), ScheduleMenuRefresh); return; } // SPS-NDMF
+                    if (!addedThisFrame) ScheduleMenuRefresh();
                 };
                 Reflection.MenuChangedAddHandler.Invoke(null, new object[] { onMenuChange });
             }

@@ -8,6 +8,8 @@ namespace VF.Menu {
 
         public static bool Get() {
             return true; // SPS-NDMF: no menu toggles this, so the value upstream VRCFury left in EditorPrefs is not applied
+            #pragma warning disable CS0162
+            return EditorPrefs.GetBool(EditorPref, true);
         }
 
         internal static void Click() {

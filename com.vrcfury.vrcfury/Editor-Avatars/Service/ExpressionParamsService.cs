@@ -17,7 +17,7 @@ namespace VF.Service {
         [VFAutowired] private readonly VRCAvatarDescriptor avatar;
         [VFAutowired] private readonly GlobalsService globals;
         [VFAutowired] private readonly VF.Plugin.IAvatarOutput avatarOutput;
-
+        
         private VRCExpressionParameters _asset;
         private (int cost, VRCExpressionParameters.Parameter[] parameters)? beforeBuild;
         private readonly Dictionary<string, string> parameterSources = new(StringComparer.Ordinal);

@@ -15,7 +15,7 @@ namespace VF.Tests {
     using VF.Utils.Controller;
 
     internal class ParameterCompressorSolverServiceTest : ExpressionParameterTestBase {
-#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
+#if VRCSDK_HAS_DYNAMIC_PARAMETER_BIT_WIDTH
         [Test]
         public void CompressorSolverAcceptsCustomWidthsAndSignedness() {
             var obj = new GameObject("Avatar");

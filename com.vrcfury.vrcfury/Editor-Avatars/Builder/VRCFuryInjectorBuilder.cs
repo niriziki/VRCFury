@@ -37,7 +37,7 @@ namespace VF.Builder {
             if (avatar != null) injector.Set(avatar);
             injector.Set("avatarObject", avatarObject);
             injector.Set(typeof(Plugin.IAvatarOutput), new Plugin.DescriptorAvatarOutput(avatar));
-
+            
             var globals = new GlobalsService {
                 avatarObject = avatarObject,
                 useOriginalAssets = useOriginalAssets,

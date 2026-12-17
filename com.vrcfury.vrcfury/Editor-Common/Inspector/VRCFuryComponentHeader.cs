@@ -84,7 +84,7 @@ namespace VF.Inspector {
 
             var normalLabelColor = new Color(0.05f, 0.05f, 0.05f);
             badge.Add(new Triangle(true, normalLabelColor).FlexShrink(0));
-            var label = new Label("SPSNDMF") {
+            var label = new Label(Tr("common.vrcfury")) {
                 style = {
                     color = new Color(0.8f, 0.4f, 0f),
                     borderTopRightRadius = 0,
@@ -97,6 +97,7 @@ namespace VF.Inspector {
                 },
                 pickingMode = PickingMode.Ignore
             }.FlexShrink(0);
+            label.text = "SPSNDMF"; // SPS-NDMF
             badge.Add(label);
             badge.Add(new Triangle(false, normalLabelColor).FlexShrink(0));
 

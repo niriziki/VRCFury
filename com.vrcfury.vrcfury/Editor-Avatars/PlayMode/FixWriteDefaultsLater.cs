@@ -22,7 +22,7 @@ namespace VF.PlayMode {
                 if (state == PlayModeStateChange.ExitingEditMode) {
                     EditorPrefs.DeleteKey(Key);
                 }
-
+                
                 if (state == PlayModeStateChange.EnteredEditMode) {
                     var data = GetData();
                     EditorPrefs.DeleteKey(Key);
