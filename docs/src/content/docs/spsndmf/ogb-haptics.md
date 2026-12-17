@@ -38,7 +38,7 @@ OGB Haptics は、Plug / Socket の接触や挿入を、PC 上の OSC 触覚ア�
 
 触覚アプリ向けの Contact Receiver はすべて **Local Only** で作られます。VRChat は Local Only の Receiver をパフォーマンスランクの Contacts 数に数えないため（[VRChat 公式ドキュメント](https://creators.vrchat.com/common-components/contacts/#filtering)）、オンにしてもランクは下がらず、オフにしてもランクは上がりません。バージョン通知のパラメータ（`VFH/Version/…`）も Contacts ではないのでランクには関係ありません。
 
-ただし、Local Only の Contacts にも **1アバターあたり 256 個**という上限があり、超えるとアップロードできなくなります。触覚アプリ向けの Receiver はこの上限には数えられます。
+ただし、Local Only の Contacts にも **1アバターあたり 256 個**という上限があります。触覚アプリ向けの Receiver はこの上限には数えられます。
 
 ## いつオフにするか
 
