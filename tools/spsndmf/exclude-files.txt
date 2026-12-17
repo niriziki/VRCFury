@@ -65,8 +65,15 @@ Tests/Avatars/FuryFullControllerTest.cs
 # Tests of files excluded above
 Tests/Avatars/CacheBlendTreeEditorParameterRangesHookTest.cs
 Tests/Avatars/UploadDebugInfoMenuItemTest.cs
+Tests/Avatars/FixContactPerformanceStatsHookTest.cs
+Tests/Avatars/FixDestroyedAvatarSelectorEntriesHookTest.cs
+Tests/CompactCollapsedInspectorHeadersHookTest.cs
 Tests/FixMissingScriptsHookTest.cs
 Tests/FixOculusSpatializerHookTest.cs
+
+# Tests of upstream's own build entry points, which this package does not run
+Tests/Avatars/SaveDebugCopiesServiceTest.cs
+Tests/Avatars/VRCFuryBuilderTest.cs
 
 # Tests that expect menu entries this package does not register (play mode, dev mode, Toggle, Global Collider, Touch Zone)
 Tests/MenuItemsTest.cs
