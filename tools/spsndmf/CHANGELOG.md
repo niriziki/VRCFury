@@ -8,6 +8,12 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.3] - 2026-12-18
+### Changed / 変更
+- SPS no longer stops the build when the avatar has more than 256 contacts or more than 8192 expression parameters. SPS runs before Modular Avatar and the other tools in the build, so what it counted was the avatar before they changed it, not the avatar that is uploaded. The warning dialog that the same check showed in Play mode and in other builds that are not an upload no longer appears either.
+
+  アバターの Contact が 256 個を超える場合や、Expression Parameters が 8192 個を超える場合に、SPS がビルドを止めないようにしました。SPS は Modular Avatar などビルド中の他のツールより前に動くため、数えていたのはそれらのツールが変更する前のアバターで、アップロードされるアバターではありませんでした。同じ検査が、Play モードなどアップロード以外のビルドのときに出していた警告ダイアログも出なくなります。
+
 ## [1.1442.2] - 2026-12-08
 ### Fixed / 修正
 - Fixed the Unity editor crashing during startup on Linux.
