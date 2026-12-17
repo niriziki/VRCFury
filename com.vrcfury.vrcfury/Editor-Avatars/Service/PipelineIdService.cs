@@ -19,6 +19,8 @@ namespace VF.Service {
         public string Get() {
             var id = avatarObject.GetComponent<PipelineManager>().NullSafe()?.blueprintId;
             if (!string.IsNullOrWhiteSpace(id)) return id;
+            return null; // SPS-NDMF: whether an avatar without a Blueprint ID can be published is not for SPS to decide
+            #pragma warning disable CS0162
             if (IsActuallyUploadingHook.IsPublishing()) {
                 throw new VRCFBuilderException(
                     Tr("pipelineIdService.cannotPublishBecauseIts", avatarObject.name)
