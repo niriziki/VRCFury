@@ -37,14 +37,14 @@ DPS / TPS / SPS1 / SPS2 といった以前の方式との互換性の設定で�
 | TPS Plug Animations | 通常は使いません。Socket 1 つにつき Contact Sender が 1 つ増えます。 |
 | DPS Socket Animations | 通常は使いません。Plug 1 つにつきライトが 1 つ増えます。 |
 
-「DPS/TPS/SPS1/SPS2 Sockets」以外の 3 つは、メニューの **Legacy Support** がオンの間だけ働きます。Legacy Support がオンの間は、同時に有効にできる Socket は 1 つだけです。
+「DPS/TPS/SPS1/SPS2 Sockets」以外の 3 つは、メニューの **Legacy Mode** がオンの間だけ働きます。Legacy Mode がオンの間は、同時に有効にできる Socket は 1 つだけです。
 
-Legacy Support の項目がメニューに作られる場合は、次の設定が表示されます。
+Legacy Mode の項目がメニューに作られる場合は、次の設定が表示されます。
 
 | 項目 | 説明 |
 |---|---|
-| Default On | アバターを読み込んだ時点で Legacy Support をオンにしておくかどうかです。 |
-| Save Setting Between Worlds | オンにすると、Legacy Support の ON / OFF がワールドを移動しても保持されます。 |
+| Default On | アバターを読み込んだ時点で Legacy Mode をオンにしておくかどうかです。 |
+| Save Setting Between Worlds | オンにすると、Legacy Mode の ON / OFF がワールドを移動しても保持されます。 |
 
 ## Auto Mode
 

@@ -18,16 +18,18 @@ OGB Haptics は、Plug / Socket の接触や挿入を、PC 上の OSC 触覚ア�
 
 ビルド時に、触覚アプリ向けの部品が作られなくなります。
 
-- Socket あたり 4〜11 個、Plug あたり 8 個の **Contact Receiver**（`OGB/Orf/…`・`OGB/Pen/…` というパラメータで値を出すもの）
-- 触覚アプリがアバターを見つけるためのパラメータ（`OGB_ENABLED`・`VFH/Version/…`）
+- Plug あたり 3 個、Socket あたり 2〜5 個の **Contact Receiver**（`OGB/Plug/…`・`OGB/Socket/…` というパラメータで値を出すもの。Socket の数は置き場所によって変わります）
+- 触覚アプリが使うパラメータ（`OGB/Enabled` など）
 
-これらは自分の PC の触覚アプリだけが読むもので、SPS の他の機能はどれも使っていません。ふだんのプレイでは触覚アプリを起動している間しか有効にならない部品なので、オフにしても見た目や動作は変わりません。
+オフにすると、触覚アプリ向けに `OGB/HapticsDisabled` というパラメータが加わります。
+
+これらは自分の PC の触覚アプリだけが読むもので、SPS の他の機能はどれも使っていません。オフにしても見た目や動作は変わりません。
 
 ## オフにしても変わらないこと
 
-- Plug の変形（SPS1 の点光源、SPS2 の画面マーカー）
+- Plug の変形
 - 位置ビーコン（Sender）。相手のアバターがこちらの Plug / Socket を検出する仕組みはそのまま残ります
-- Depth Animations、Active Animation、Hand touch zone
+- Depth Animations、Plug Entry Radius Animations、Socket のメニュー ON の間に実行するアクション
 - メニューのトグルと Auto 選択
 
 **相手側には一切影響しません。** 自分の触覚デバイスへの出力が止まるだけで、相手の Socket / Plug の反応は変わりません。
@@ -36,7 +38,7 @@ OGB Haptics は、Plug / Socket の接触や挿入を、PC 上の OSC 触覚ア�
 
 この設定をオン / オフしても、アバターのパフォーマンスランクは変わりません。
 
-触覚アプリ向けの Contact Receiver はすべて **Local Only** で作られます。VRChat は Local Only の Receiver をパフォーマンスランクの Contacts 数に数えないため（[VRChat 公式ドキュメント](https://creators.vrchat.com/common-components/contacts/#filtering)）、オンにしてもランクは下がらず、オフにしてもランクは上がりません。バージョン通知のパラメータ（`VFH/Version/…`）も Contacts ではないのでランクには関係ありません。
+触覚アプリ向けの Contact Receiver はすべて **Local Only** で作られます。VRChat は Local Only の Receiver をパフォーマンスランクの Contacts 数に数えないため（[VRChat 公式ドキュメント](https://creators.vrchat.com/common-components/contacts/#filtering)）、オンにしてもランクは下がらず、オフにしてもランクは上がりません。触覚アプリ向けのパラメータも Contacts ではないのでランクには関係ありません。
 
 ただし、Local Only の Contacts にも **1アバターあたり 256 個**という上限があります。触覚アプリ向けの Receiver はこの上限には数えられます。
 

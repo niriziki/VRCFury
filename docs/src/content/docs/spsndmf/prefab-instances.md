@@ -44,13 +44,13 @@ SPS の設定データは、バージョンが上がるときに**古い形式�
 
 設定をオンにしても、**アクションの一覧だけは元のプレハブでしか編集できません**。
 
-- Socket の **Active Animation**
-- Plug の **Post Bake Actions**
-- **Depth Animations** の各項目の中にあるアクション一覧
+- Socket の **Additional Actions While Menu Item is Active**
+- Plug の **Post-Bake Actions**
+- **Depth Animations**・**Plug Entry Radius Animations** の各項目の中にあるアクション一覧
 
 Unity がこの種類のデータをシーン上の変更として保存できないためで、こればかりは回避できません。該当箇所は灰色になり、その旨の案内が出ます。
 
-Depth Animations そのもの（項目の追加・削除、範囲、単位などの設定）は通常どおり編集できます。編集できないのは、その中に並ぶアクションの一覧だけです。
+Depth Animations・Plug Entry Radius Animations そのもの（項目の追加・削除、範囲、単位などの設定）は通常どおり編集できます。編集できないのは、その中に並ぶアクションの一覧だけです。
 
 ## 「移行できなかった」と出たとき
 

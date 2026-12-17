@@ -11,7 +11,7 @@ SPS のメニュー項目は、通常は 1 つのフォルダにまとめて入�
 | コンポーネント | 置ける項目 |
 |---|---|
 | SPS Socket Menu Item | Socket の ON / OFF の切り替え |
-| SPS Mode Menu Item | Auto、Legacy Support |
+| SPS Mode Menu Item | Auto、Legacy Mode |
 
 個別に置いた項目は、SPS のフォルダ（[SPS Menus](/spsndmf/sps-menus/) や [SPS Options](/spsndmf/sps-options/) の Path Override で決めた場所）からは外れます。すべての項目を個別に置いた場合、SPS のフォルダは作られません。
 
@@ -24,15 +24,15 @@ SPS のメニュー項目は、通常は 1 つのフォルダにまとめて入�
 
 項目の名前とアイコンは、[Socket](/spsndmf/socket/) の **Name in menu** と **Menu Icon** で決まります。
 
-## Auto / Legacy Support を置く
+## Auto / Legacy Mode を置く
 
 1. 空のオブジェクトをアバターの中に作り、**Add Component** から **SPS Mode Menu Item** を追加します。
-2. **Toggle** で、置きたい項目（Auto または Legacy Support）を選びます。
+2. **Toggle** で、置きたい項目（Auto または Legacy Mode）を選びます。
 3. MA Menu Item と同じ方法で置き場所を決めます。MA Menu Item で作ったメニューの子にするか、MA Menu Installer を追加して入れたいメニューを選びます。
 
 | 項目 | 説明 |
 |---|---|
-| Toggle | 置く項目です。Auto または Legacy Support を選びます。 |
+| Toggle | 置く項目です。Auto または Legacy Mode を選びます。 |
 | Name | 項目の名前です。空のときは標準の名前になります。 |
 | Icon | 項目のアイコンです。 |
 
@@ -48,7 +48,7 @@ SPS のメニュー項目は、通常は 1 つのフォルダにまとめて入�
 
 - Socket の **Enable Menu Toggle** がオフになっている。
 - SPS Socket Menu Item を付けたオブジェクトに Socket がない（ビルド時に警告が出ます）。
-- [SPS Options](/spsndmf/sps-options/) で Auto をアバターに含めない設定にしているなど、Auto や Legacy Support の項目が作られない。
+- [SPS Options](/spsndmf/sps-options/) で Auto をアバターに含めない設定にしているなど、Auto や Legacy Mode の項目が作られない。
 
 ## 同じ名前のオブジェクトにある Socket
 

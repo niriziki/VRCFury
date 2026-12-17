@@ -1,91 +1,107 @@
 ---
-title: SPS1 と SPS2
+title: SPS1・SPS2・SPS3
 sidebar:
   order: 3
 ---
 
-SPS には **SPS1** と **SPS2** という2つの世代があります。本プロジェクトは **0.1.x 系（SPS1）** と **1.x 系（SPS2）** の2系統をリリースしており、インストールしたバージョン系統によってどちらが動くかが決まります。
+SPS には **SPS1**・**SPS2**・**SPS3** の 3 つの世代があります。どれが動くかは、インストールした SPS for NDMF のバージョンで決まります。
 
-| 系統 | 本パッケージのバージョン | 相当する VRCFury のバージョン | 方式 |
+| 世代 | SPS for NDMF のバージョン | 相当する VRCFury のバージョン | 位置の伝え方 |
 |---|---|---|---|
-| SPS1 | 0.1.x | 〜 1.1348.0 | Unity の点光源を使ってソケットの位置を伝える方式 |
-| SPS2 | 1.x | 1.1349.0 以降 | 共有テクスチャを介してシェーダー間でソケットの位置を伝える方式 |
+| SPS1 | 0.1.x | 〜 1.1348.0 | Unity の点光源 |
+| SPS2 | 1.x のうち 1.1442.x まで | 1.1349.0 〜 1.1442.x | 共有テクスチャを介したシェーダー間の受け渡し |
+| SPS3 | 1.1551.0 以降 | 1.1551.0 以降 | VRChat の Contacts（Plug 側の Receiver が、Socket の位置を Plug のマテリアルへ直接書き込む） |
 
-「相当する VRCFury のバージョン」は、本フォークがどの上流 VRCFury のバージョンから分岐したかを示す境界です。既存の VRCFury アバターを移行する場合、そのアバターが使っていた VRCFury のバージョンからどちらの系統に対応すればよいかの目安になります。
+1.x のバージョン番号は、同梱している VRCFury のバージョンと同じ番号です（例：1.1551.0）。SPS for NDMF 独自の修正では、パッチ番号だけが上がります（1.1551.1、1.1551.2 …）。
 
-SPS2 系のバージョン番号は、同梱している上流 VRCFury のバージョンと同じ番号です（例：1.1408.0）。本パッケージ独自の修正ではパッチ番号だけが上がります（1.1408.1、1.1408.2 …）。
+既存の VRCFury アバターを移行する場合は、そのアバターが使っていた VRCFury のバージョンが、どの世代に合わせればよいかの目安になります。
 
-## どちらを使うか
+## どれを使うか
 
-新規に導入する場合は、より高機能な **SPS2（1.x）** を推奨します。**SPS1（0.1.x）** も公開されており、SPS1 環境を前提とした既存のアバター・アセットとの互換性が必要な場合はそちらを利用できます。
+新しく導入するなら **SPS3（1.1551.0 以降）** を選んでください。SPS3 には VRChat SDK 3.10.6 以降が必要です（[インストール](/guides/install/)）。
+
+SPS2 から上げるときに変わる点は [SPS2 から SPS3 へ上げるとき](/spsndmf/upgrade-sps3/) にまとめています。SPS1（0.1.x）と SPS2（1.1442.x まで）も引き続き公開しています。
 
 ## 違い
 
-SPS の前から使われている同種の仕組みである **DPS**・**TPS** も含めて比較すると、次のようになります。DPS と SPS1 はどちらも Unity の点光源で位置を伝える方式で、SPS2 だけが Unity のライトを使わず、Socket 側と Plug 側のシェーダーが共有テクスチャを介して位置を伝える新しい方式です。
+SPS より前から使われている **DPS**・**TPS** も含めて比べると、次のようになります。
 
-| 観点 | DPS | SPS1（0.1.x） | SPS2（1.x） |
-|---|---|---|---|
-| Socket 位置の伝え方 | Unity の Point Light | Unity の Point Light | 共有テクスチャを介したシェーダー間の受け渡し（Unity のライトを使わない） |
-| 同時に有効化できる Socket の数 | 実質1個（既定で自動排他。Dual Mode で2個まで、強い警告付き） | 実質1個（既定で自動排他。Dual Mode で2個まで、強い警告付き） | 実質無制限 |
-| タグによる絞り込み | 無し | 無し | あり（Include / Exclude Tags） |
-| 挿入経路 | 単純な変形 | Socket 1つへの直線的な変形のみ | Guided Path（中継地点）による複数段の経路指定に対応 |
-| 挿入時のSocket側変形 | あるが設定が複雑 (Point Light 式) | ある (Contact 式・Depth Animations) | ある (Contact 式・Depth Animations。SPS1 と同じ) |
-| Radius Offset | 無し | 無し | あり（Socket の太さ分だけ Plug の向かう先をオフセット） |
-| 提供元 | Raliv | VRCFury（SPS） | VRCFury（SPS） |
+| 観点 | DPS | SPS1（0.1.x） | SPS2（〜1.1442.x） | SPS3（1.1551.0〜） |
+|---|---|---|---|---|
+| Socket 位置の伝え方 | Unity の Point Light | Unity の Point Light | 共有テクスチャ | VRChat の Contacts |
+| 同時に有効化できる Socket の数 | 実質1個（既定で自動排他。Dual Mode で2個まで、強い警告付き） | 実質1個（既定で自動排他。Dual Mode で2個まで、強い警告付き） | レガシー互換（Legacy Compatibility）がオンの間は、点光源を出す Socket は1個。オフなら実質無制限 | Legacy Mode がオンの間は1個。オフなら実質無制限 |
+| 対象の絞り込み | 無し | 無し | タグ（Include / Exclude Tags） | チャンネル（Channels） |
+| 挿入経路 | 単純な変形 | Socket 1つへの直線的な変形のみ | Guided Path（中継地点）に対応 | Guided Path（中継地点 4 つまで）に対応 |
+| 挿入時の Socket 側の変形 | あるが設定が複雑（Point Light 式） | ある（Contact 式・Depth Animations） | ある（Contact 式・Depth Animations） | ある（Depth Animations に加え、Plug の太さに応じた Plug Entry Radius Animations） |
+| Radius Offset | 無し | 無し | あり | あり（中継地点ごとに設定でき、ずらす量に上限も付けられる） |
+| 提供元 | Raliv | VRCFury（SPS） | VRCFury（SPS） | VRCFury（SPS） |
 
-それぞれの詳しい動作の仕組みは [SPS1 の詳細](/details/sps1/)・[SPS2 の詳細](/details/sps2/) を参照してください。設定項目ごとの版差は [Plug](/spsndmf/plug/)・[Socket](/spsndmf/socket/) の各ページにも記載しています。
+SPS3 の「Legacy Mode」は、以前の方式の Plug に自分の Socket を見つけさせるための、ゲーム内メニューの項目です。既定ではオンで、オンの間は Socket を 1 つ ON にすると他の Socket が OFF になります（次の「以前の方式との互換」を参照）。
+
+それぞれの仕組みは [SPS1 の詳細](/details/sps1/)・[SPS2 の詳細](/details/sps2/)・[SPS3 の詳細](/details/sps3/) を参照してください。設定項目は [Plug](/spsndmf/plug/)・[Socket](/spsndmf/socket/) の各ページにあります。
 
 ## SPS1 / DPS 特有の制限: 同時に扱える Socket は実質1個まで
 
-上の表の「同時に有効化できる Socket の数」の背景には、DPS と SPS1 が使う Unity の点光源の仕様上の制約があります。**1つのメッシュが同時に認識できる光源は最大4つまで**で、Socket 1つがこのうち複数を使うため、近くに Socket が複数あったり現実の照明などの光源が多いと、Plug 側から認識できない Socket が出てきます。正しく動作させるには、VRChat 側のライト設定（**Pixel Light Count** を High にする等）も必要です。
+DPS と SPS1 は Unity の点光源で位置を伝えます。**1つのメッシュが同時に認識できる光源は最大4つまで**で、Socket 1つがこのうち複数を使うため、近くに Socket が複数あったり現実の照明などの光源が多いと、Plug 側から認識できない Socket が出てきます。正しく動作させるには、VRChat 側のライト設定（**Pixel Light Count** を High にする等）も必要です。
 
-**SPS2** はこの点光源方式を使わないため、これらの制限はありません（同時数は実質無制限で、ライト設定にも依存しません）。
+SPS2 と SPS3 は、SPS 同士のやり取りに点光源を使わないため、この制限を受けません。ただし以前の方式の Plug を自分の Socket に向かわせるための点光源を出している間（SPS2 のレガシー互換、SPS3 の Legacy Mode がオンの間）は、Socket を 1 つずつしか ON にできません。
 
 ## SPS1 特有の制限: Contacts の多さによる不具合
 
 SPS1 は、**近くの Socket を探す検出処理**などに **VRChat の Contacts** を多く使います。アバター上の Contacts が多くなると、VRChat 側の不具合により Contacts が正しく機能せず、近くに Socket があっても検出できず変形が発生しないなど、SPS がしばしば動作しないことがあります。
 
-SPS2 では、この Socket の検出を Contacts ではなく[共有テクスチャを介したシェーダー間のやり取り](/details/sps2/)で行うようになったため、Contacts の使用数が大幅に減りました。SPS2 で残る Contacts は、Depth Animations（挿入の深さでアニメーションを駆動）・レガシー互換・触覚通知（OGB。触覚対応アプリ向けの接触通知で、OSC 経由でアプリが受け取ります）といった用途に限られ、この問題が起きにくくなっています。
+SPS2 では、Socket の検出を[共有テクスチャを介したシェーダー間のやり取り](/details/sps2/)で行うようになり、Contacts の使用数が大幅に減りました。SPS3 は、位置の伝達そのものに Contacts を使います。
 
-## レガシー互換
+## 以前の方式との互換
 
-SPS2 には **Legacy Compatibility**（既定で ON）という位置づけの仕組みがあり、SPS1 が使うのと同じ点光源を追加で出力できます。これにより、SPS2 の Socket は SPS1 や DPS・TPS といった旧方式のプラグ側からも、ある程度互換的に認識されるようになっています。この Legacy Compatibility を OFF にすると、SPS2 が出力する点光源は 0 になります（次の「リソース消費とパフォーマンスランク」の表を参照）。
+SPS3 のアバターが、SPS1・SPS2・DPS・TPS のアバターとどう反応するかは、[SPS Options](/spsndmf/sps-options/) の **Legacy Compatibility** で決まります。SPS Options を付けていないときは、既定の設定（下表の「既定」）で動きます。
+
+| 組み合わせ | 必要な設定 | 既定 |
+|---|---|---|
+| 相手の以前の方式の Plug が、自分の Socket に向かって曲がる | **DPS/TPS/SPS1/SPS2 Plugs** をオンにし、ゲーム内で **Legacy Mode** をオンにする | どちらもオン |
+| 自分の Plug が、相手の以前の方式の Socket に向かって曲がる | **DPS/TPS/SPS1/SPS2 Sockets** をオンにする（メニューの操作は不要） | オン |
+| 相手の TPS の Plug のアニメーションを、自分の Socket で動かす | **TPS Plug Animations** と **DPS/TPS/SPS1/SPS2 Plugs** をオンにし、Legacy Mode をオンにする | オフ |
+| 相手の DPS の Socket のアニメーションを、自分の Plug で動かす | **DPS Socket Animations** と **DPS/TPS/SPS1/SPS2 Sockets** をオンにし、Legacy Mode をオンにする | オフ |
+
+SPS3 同士は、これらの設定に関係なく反応します。
+
+:::note
+以前の方式とやり取りできるのは、どのアバターも共通で持つ公開チャンネル（**Include Public SPS Channel**）だけです。自分で追加したチャンネルや Guided Path（中継地点）は、以前の方式の相手には伝わりません。
+:::
 
 ## リソース消費とパフォーマンスランク
 
-Plug / Socket の数に応じて、次のようなリソースが生成されます（**S** = Socket の数、**P** = Plug の数。一般的な既定設定でのおおよその目安で、実際の数は設定により増減します）。以下ではまず、これらの生成される総数を見たあと、実行中に実際に有効になる数へと話を進めます（総数と有効数は、後述のとおり SPS2 では一致しません）。
+Plug / Socket の数に応じて、次のようなリソースが生成されます（**S** = Socket の数、**P** = Plug の数）。DPS・SPS1・SPS2 の列は一般的な既定設定でのおおよその目安です。SPS3 の列は、Depth Animations と Guided Path を使わず、SPS Options が既定のときの数です。
 
-| リソース | DPS | SPS1 | SPS2 |
-|---|---|---|---|
-| Unity のライト（Point Light） | 2S ＋ P | 2S | 2S（レガシー互換を OFF にすると 0） |
-| VRChat Contacts（Sender ＋ Receiver）の生成総数 | 0（使わない） | 約 6〜13S ＋ 18P | 約 6〜13S ＋ 12P |
-| うちパフォーマンスランクに数えられる数 | 0 | 2S ＋ 10P | 2S ＋ 4P |
-| Mesh Renderer | 0 | 0 | S ＋ P |
-| マテリアルスロット | 0 | 0 | 2S ＋ 2P |
+| リソース | DPS | SPS1 | SPS2 | SPS3 |
+|---|---|---|---|---|
+| Unity のライト（Point Light） | 2S ＋ P | 2S | 2S（レガシー互換を OFF にすると 0） | 2S（**DPS/TPS/SPS1/SPS2 Plugs** をオフにすると 0。**DPS Socket Animations** をオンにすると ＋P） |
+| VRChat Contacts の生成総数 | 0（使わない） | 約 6〜13S ＋ 18P | 約 6〜13S ＋ 12P | S ＋ 10P ＋ 1（触覚アプリ連携をオンにすると、ランクに数えられない Receiver が増える） |
+| うちパフォーマンスランクに数えられる数 | 0 | 2S ＋ 10P | 2S ＋ 4P | S ＋ 10P ＋ 1 |
+| Mesh Renderer | 0 | 0 | S ＋ P | 0 |
+| マテリアルスロット | 0 | 0 | 2S ＋ 2P | 0 |
 
-この表の数は**生成される総数**です。たとえば SPS2 の Plug 側 Contacts は 12 個生成されますが、そのうち触覚通知（OGB）用の 8 個は既定で無効なため、実際に稼働時に有効なのは 4 個だけです。SPS1 にはこのような無効化のしくみが無いため、生成数がそのまま有効数になります。実際に有効な数の詳しい内訳は、このあとの「実際の干渉は『同時に有効な Contacts の数』で決まる」を参照してください。
-
-- **ライト**: DPS は Socket に加えて Plug にもライトを出すため、3方式の中で最も多くのライトを使います。SPS1 は Socket のみ、SPS2 は既定では SPS1 と同じですが、レガシー互換を切ればライトを 0 にできます。
-- **Contacts**: DPS は Contacts を使いません（点光源ベース）。SPS1・SPS2 は触覚通知や検出のために Contacts を使います。Socket 側の幅（6〜13）は、ハンドタッチゾーンや触覚通知（OGB）の有無で変わります。Plug 側は SPS1 が 18、SPS2 が 12 で、SPS2 は検出用の Contacts を共有テクスチャ方式へ移したぶん減っています（触覚通知や検出 Sender は両世代で共通のため、Contacts が完全に無くなるわけではありません）。ただし触覚通知（OGB）の Receiver は Local Only で作られ、VRChat はこれをパフォーマンスランクに数えません。そのためランクに効く数は生成総数よりずっと少なく、基本的な使い方では SPS1 が 2S ＋ 10P、SPS2 が 2S ＋ 4P です。それぞれの内訳は [SPS1 の詳細](/details/sps1/)・[SPS2 の詳細](/details/sps2/) を参照してください。Depth Animations を使うと、両世代とも Contacts はさらに増えます。
-- **Mesh Renderer / マテリアルスロット**: SPS2 は Socket・Plug ごとに専用の Mesh Renderer（マテリアル2スロット）を1つ追加します。SPS1・DPS にはこれがありません（既存マテリアルのシェーダーを差し替えるだけでスロット数は変わりません）。
-- **VRAM**: SPS2 が位置伝達に使う共有テクスチャは、実行時にシェーダー間でデータを受け渡すための一時的なもので、アバターに保存されるテクスチャ（画像アセット）ではありません。追加のマーカー/リゾルバのマテリアルもテクスチャを参照しません。そのため、パフォーマンスランクの Texture VRAM には計上されません。
+- **ライト**: SPS3 のライトは、以前の方式の Plug に自分の Socket を見つけさせるためだけのものです。ゲーム内で Legacy Mode をオフにするとライトは消えますが、パフォーマンスランクはアバターに含まれている数で計算されます。ライトをなくしたいときは、SPS Options で **DPS/TPS/SPS1/SPS2 Plugs** をオフにしてビルドしてください。
+- **Contacts**: SPS3 は Plug 1 つにつき 8 個の Contacts を使います。**DPS/TPS/SPS1/SPS2 Sockets**（既定でオン）がオンだと、さらに 2 個増えます。Socket は 1 つにつき 1 個で、Guided Path の中継地点 1 つごとに 1 個増えます。「＋ 1」は、Plug があるときにアバターに 1 つだけ作られる、大きさを測るための Contact です。Plug のメッシュ（レンダラー）の数が多い場合や、Depth Animations・Plug Entry Radius Animations・**TPS Plug Animations** を使う場合は、さらに増えます。内訳は [SPS3 の詳細](/details/sps3/#使用する-contacts) を参照してください。
+- **Mesh Renderer / マテリアルスロット**: SPS2 は Socket・Plug ごとに専用の Mesh Renderer（マテリアル 2 スロット）を追加していました。SPS3 は追加しません。
+- **VRAM**: SPS2 が使う共有テクスチャは、実行時にシェーダー間でデータを受け渡すための一時的なもので、Texture VRAM には計上されません。SPS3 は位置の受け渡しにテクスチャを使いません。
 
 ### パフォーマンスランクへの影響
 
 VRChat のアバターパフォーマンスランクは、これらのリソースの量で決まります（具体的な閾値は VRChat 側の仕様によります）。
 
-- **Contacts** は Avatar Dynamics（コンタクト数）に数えられます。ただし Local Only の Receiver（触覚通知（OGB）用、SPS2 では Auto 選択用も）は数えられません。数えられるのは Sender と、SPS1 では SPS Plus・スケール補正・Auto 選択の Receiver、両世代では Depth Animations の Receiver です。SPS1 は Plug 1 個あたり 10 個がランクに効くため不利で、前述の不具合も起きやすくなります。SPS2 は Plug 1 個あたり 4 個です。
-- **ライト** は描画（Lights）の統計に数えられます。DPS が最も多く使います。
-- **マテリアルスロット・Mesh Renderer** はそれぞれの統計に数えられます。SPS2 はこれらが Socket・Plug ごとに増えます。
+- **Contacts** は Avatar Dynamics（コンタクト数）に数えられます。Local Only の Receiver（触覚アプリ連携用など）は数えられません（[VRChat 公式ドキュメント](https://creators.vrchat.com/common-components/contacts/#filtering)）。SPS3 では、Plug と Socket の基本の Contacts はどれも数えられます。
+- **ライト** は描画（Lights）の統計に数えられます。
+- **マテリアルスロット・Mesh Renderer** はそれぞれの統計に数えられます。SPS2 はこれらが Socket・Plug ごとに増え、SPS3 は増えません。
 
-つまり SPS2 は「Contacts を減らす代わりに、Mesh Renderer とマテリアルスロットが増える」という置き換えの関係にあります。どのリソースがランクに効くかは、アバターの他の要素とあわせて決まります。
+SPS2 から SPS3 に上げると、Mesh Renderer とマテリアルスロットが減る代わりに、ランクに数えられる Contacts が増えます。SPS3 は Constraint も使うので、その数もランクに数えられます。どのリソースがランクに効くかは、アバターの他の要素とあわせて決まります。
 
 ### 実際の干渉は「同時に有効な Contacts の数」で決まる
 
-他のアバターとの干渉のしやすさは、生成された Contacts の総数よりも、**実行時に同時に有効になっている Contacts の数**とその**大きさ（半径）**で決まります。この点では SPS2 が大きく有利です。
+他のアバターとの干渉のしやすさは、生成された Contacts の総数よりも、**実行時に同時に有効になっている Contacts の数**とその**大きさ（半径）**で決まります。
 
-- **Socket の Contacts は、メニューでその Socket を ON にしている間だけ有効**になります（両世代共通）。使っていない Socket の Contacts は干渉しません。
-- **SPS2 は、触覚通知（OGB）の Receiver を「自分のクライアントで、かつ OSC 触覚アプリを起動している間」だけ有効にするゲートを持ちます**（SPS1 には無い仕組み）。このため、通常のプレイ（OSC アプリ未起動）では OGB の Receiver が無効になり、SPS2 が同時に有効化する Contacts は SPS1 より大幅に少なくなります。**Socket を1つ ON にした典型ケースでは、実際に同時有効な Contacts は SPS1 が約24〜31個、SPS2 が約6個**です（内訳は各詳細ページ参照）。
+- **Socket の Contacts は、メニューでその Socket を ON にしている間だけ有効**になります（SPS1・SPS2・SPS3 共通）。使っていない Socket の Contacts は干渉しません。
+- **SPS2 は、触覚通知（OGB）の Receiver を「自分のクライアントで、かつ OSC 触覚アプリを起動している間」だけ有効にするゲートを持ちます**（SPS1 には無い仕組み）。**Socket を1つ ON にした典型ケースでは、実際に同時有効な Contacts は SPS1 が約24〜31個、SPS2 が約6個**です（内訳は各詳細ページ参照）。
 - SPS2 で削除された「SPS Plus」の Receiver は**半径3m**と大きく、干渉しやすいものでした。その削除も干渉低減に効いています。
 
-具体的な内訳（Sender / Receiver の別や、それぞれが有効になる条件）は [SPS1 の詳細](/details/sps1/)・[SPS2 の詳細](/details/sps2/) を参照してください。
+具体的な内訳は [SPS1 の詳細](/details/sps1/)・[SPS2 の詳細](/details/sps2/)・[SPS3 の詳細](/details/sps3/) を参照してください。

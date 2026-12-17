@@ -10,6 +10,15 @@ SPS for NDMF のインストール方法を説明します。
 
 SPS for NDMF は **NDMF 環境専用**のパッケージです。Modular Avatarが依存関係として必要です。
 
+必要な VRChat SDK（Avatars）の版は、SPS の世代によって違います（[SPS1・SPS2・SPS3](/spsndmf/versions/)）。
+
+| SPS for NDMF のバージョン | 必要な VRChat SDK |
+|---|---|
+| 1.1551.0 以降（SPS3） | 3.10.6 以降 |
+| 1.1442.x まで（SPS2） | 3.7.6 以降 |
+
+SPS3 を入れる前に、プロジェクトの VRChat SDK を 3.10.6 以降に上げておいてください。
+
 ## VPM で入れる
 
 [SPS for NDMF の VPM リポジトリページ](https://spsndmf.vpm.nrzk.net/) を開き、「**Add to VCC**」ボタンからお使いの VPM 対応マネージャー（VCC / ALCOM など）にリポジトリを追加します。
@@ -19,6 +28,15 @@ SPS for NDMF は **NDMF 環境専用**のパッケージです。Modular Avatar�
 ## インストーラで入れる
 
 VPM リポジトリを登録する代わりに、[Releases](https://github.com/niriziki/VRCFury/releases) から `net.nrzk.spsndmf-installer.zip` をダウンロード＆解凍して unitypackage 形式のインストーラーをインポートする方法もあります。Unity プロジェクトを開いた状態でこの unitypackage をインポートすると、VPM リポジトリの登録とパッケージの導入がまとめて行われます。
+
+## ベータ版を入れる
+
+SPS3 の SPS for NDMF は、まずベータ版（`1.1551.0-beta.1` のように、バージョンの後ろに `-beta` が付くもの）として公開します。ベータ版は、正式版よりも不具合が残っている可能性があります。
+
+- **VPM で入れる場合**: VCC / ALCOM で、プレリリース版（ベータ版）のパッケージを表示する設定を有効にすると、バージョンの一覧にベータ版が出ます。
+- **インストーラで入れる場合**: [Releases](https://github.com/niriziki/VRCFury/releases) で入れたいベータ版を開き、バージョン番号の入ったインストーラー（`net.nrzk.spsndmf-1.1551.0-beta.1-installer.zip` のような名前）を使います。
+
+SPS2 から上げるときに変わる点は [SPS2 から SPS3 へ上げるとき](/spsndmf/upgrade-sps3/) を参照してください。
 
 ## パッケージ構成
 
