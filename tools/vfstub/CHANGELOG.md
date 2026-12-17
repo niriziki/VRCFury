@@ -8,6 +8,12 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.3] - 2026-12-18
+### Changed / 変更
+- Version bump to keep the release line aligned with SPS for NDMF 1.1442.3.
+
+  SPS for NDMF 1.1442.3 とバージョンを揃えるためのリリースです。
+
 ## [1.1442.2] - 2026-12-08
 ### Fixed / 修正
 - Fixed the Unity editor crashing during startup on Linux.
