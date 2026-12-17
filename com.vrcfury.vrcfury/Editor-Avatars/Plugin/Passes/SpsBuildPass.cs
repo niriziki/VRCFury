@@ -63,26 +63,30 @@ namespace VF.Plugin.Passes {
             spsCtx.Injector = injector;
             spsCtx.AvatarOutput = output;
 
-            // Modular Avatar moves these later, and the plug has to be measured where it ends up.
-            MaHierarchyResolver.AlignToBoneProxyTargets(avatarVf,
-                avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true).Select(plug => plug.owner()));
-
-            if (BuildTargetUtils.IsDesktop()) {
-                spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
-                    .Select(plug => plug.gameObject)
-                    .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
-                        .Select(socket => socket.gameObject)
-                        // Upstream moves a socket whose scale is invalid here out to the avatar root.
-                        .Where(HasValidScale))
-                    .ToList();
-            }
-
-            var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
-            var materialsBefore = SpsMaterialOriginService.CaptureMaterials(avatarObj);
-
-            // Run VRCFury's full build pipeline
             try {
+                // Modular Avatar moves these later, and the plug has to be measured where it ends up.
+                MaHierarchyResolver.AlignToBoneProxyTargets(avatarVf,
+                    avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true).Select(plug => plug.owner()));
+
+                if (BuildTargetUtils.IsDesktop()) {
+                    spsCtx.ScaleCheckedOwners = avatarObj.GetComponentsInChildren<VRCFuryHapticPlug>(true)
+                        .Select(plug => plug.gameObject)
+                        .Concat(avatarObj.GetComponentsInChildren<VRCFuryHapticSocket>(true)
+                            .Select(socket => socket.gameObject)
+                            // Upstream moves a socket whose scale is invalid here out to the avatar root.
+                            .Where(HasValidScale))
+                        .ToList();
+                }
+
+                var existingTransforms = new HashSet<Transform>(avatarObj.GetComponentsInChildren<Transform>(true));
+                var materialsBefore = SpsMaterialOriginService.CaptureMaterials(avatarObj);
+
+                // Run VRCFury's full build pipeline
                 VRCFuryBuilder.RunForNdmf(avatarVf, injector);
+
+                injector.GetService<SpsMaterialOriginService>().RegisterCopies(materialsBefore);
+                SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
+                spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
             } catch {
                 // A half-built result must not reach SpsOutputPass or the passes after Modular Avatar.
                 spsCtx.Injector = null;
@@ -94,10 +98,6 @@ namespace VF.Plugin.Passes {
                 // The build nulls every Animator's humanoid Avatar and only restores it at its end.
                 injector.GetService<NdmfAnimatorSafetyService>().RestoreHumanoidAvatars();
             }
-
-            injector.GetService<SpsMaterialOriginService>().RegisterCopies(materialsBefore);
-            SpsPhysBoneBlockerService.BlockCreatedObjects(avatarObj, existingTransforms);
-            spsCtx.DeformedRenderers = CaptureDeformedRenderers(injector);
         }
 
         private static bool HasValidScale(GameObject owner) {
