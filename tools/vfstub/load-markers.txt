@@ -19,7 +19,6 @@ Editor-Common/Component/VRCFuryPlayComponentEditor.cs VFInit 1
 Editor-Common/GuidWrapperExtensions.cs VFInit 1
 Editor-Common/Hooks/EditorMenuHook.cs VFInit 1
 Editor-Common/Hooks/UnityFixes/SkipAssetPostprocessorsForVrcfAssetWritesHook.cs VFInit 1
-Editor-Common/Hooks/UnityFixes/SpsSelectionOutlineHook.cs VFInit 1
 Editor-Common/Hooks/VFInitHook.cs InitializeOnLoad 1
 Editor-Common/Injector/VRCFuryPerFrameInjector.cs VFInit 1
 Editor-Common/Inspector/VRCFuryHapticPlugEditor.cs VFInit 1

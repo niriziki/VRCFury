@@ -326,7 +326,6 @@ namespace VfStubTests {
             "VF.Hooks.EditorMenuHook.Init",
             "VF.Hooks.VRCFuryAvatarHook.Init",
             "VF.Hooks.UnityFixes.SkipAssetPostprocessorsForVrcfAssetWritesHook.Init",
-            "VF.Hooks.UnityFixes.SpsSelectionOutlineHook.Init",
             "VF.Injector.VRCFuryPerFrameInjector.Init",
             "VF.Inspector.VRCFGlobalColliderEditor.Init",
             "VF.Inspector.VRCFuryHapticPlaySocketEditor.Init",

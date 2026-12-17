@@ -32,6 +32,7 @@ Editor-Common/Hooks/UnityFixes/OpenAnimationClipHook.cs
 Editor-Common/Hooks/UnityFixes/PreventStateDragInLiveLinkHook.cs
 Editor-Common/Hooks/UnityFixes/ReleaseDisposedListBindingHook.cs
 Editor-Common/Hooks/UnityFixes/SetPlayModeSettingsHook.cs
+Editor-Common/Hooks/UnityFixes/SpsSelectionOutlineHook.cs
 Editor-Common/Hooks/DisablePluginsWhenNotUploadingHook.cs
 Editor-Common/Hooks/LegacyHarmonyAppleSilicon.cs
 

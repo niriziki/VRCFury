@@ -10,7 +10,6 @@ namespace VF.Hooks.VrcsdkFixes {
      */
     internal static class FixVrcDynamicsNotWorking {
 
-        [ReflectionHelperOptional] // SPS-NDMF: dormant, keep it out of the eager validation
         private abstract class Reflection : ReflectionHelper {
             public static readonly Type VRCAvatarDynamicsScheduler = ReflectionUtils.GetTypeFromAnyAssembly("VRC.Dynamics.VRCAvatarDynamicsScheduler");
             public static readonly FieldInfo latestCompletedFrameNumber = VRCAvatarDynamicsScheduler?
@@ -19,9 +18,6 @@ namespace VF.Hooks.VrcsdkFixes {
 
         [VFInit]
         public static void Init() {
-            // SPS-NDMF: disabled playMode subscription + VRCSDK internal field mutation
-            return;
-            #pragma warning disable CS0162
             if (!ReflectionHelper.IsReady<Reflection>()) return;
             EditorApplication.playModeStateChanged += state => {
                 if (state != PlayModeStateChange.ExitingEditMode) return;
