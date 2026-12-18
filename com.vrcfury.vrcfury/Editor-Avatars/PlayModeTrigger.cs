@@ -99,6 +99,7 @@ namespace VF {
             IList<VRCFuryHapticSocket> sockets,
             IList<VRCFuryHapticPlug> plugs
         ) {
+            if (sockets.Count == 0 && plugs.Count == 0) return;
             VRCFuryBuildContext.Run(() => {
                 TmpFilePackage.TmpDirPath = DetachedTempDir;
                 SpsDetachedBakeAndSave.Run(sockets, plugs);
