@@ -14,10 +14,11 @@ SPS for NDMF は **NDMF 環境専用**のパッケージです。Modular Avatar�
 
 | SPS for NDMF のバージョン | 必要な VRChat SDK |
 |---|---|
+| 0.1.x（SPS1） | 3.7.6 以降 |
+| 1.x のうち 1.1442.x まで（SPS2） | 3.7.6 以降 |
 | 1.1551.0 以降（SPS3） | 3.10.6 以降 |
-| 1.1442.x まで（SPS2） | 3.7.6 以降 |
 
-SPS3 を入れる前に、プロジェクトの VRChat SDK を 3.10.6 以降に上げておいてください。
+SPS3 だけ新しい SDK が必要なのは、Contact の情報をマテリアルへ渡す VRChat SDK 3.10.6 の機能で Socket の位置を Plug に伝えるためです。SPS3 を入れる前に、プロジェクトの VRChat SDK を 3.10.6 以降に上げておいてください。SPS1・SPS2 を使い続ける場合は、上げる必要はありません。
 
 ## VPM で入れる
 
@@ -46,8 +47,8 @@ SPS for NDMF は、役割の異なる4つのパッケージで構成されてい
 |---|---|
 | **SPS for NDMF**（`net.nrzk.spsndmf`） | 本体。VRCFury の SPS 機能を NDMF プラグインとして抽出したもの。 |
 | **VRCFury Stub**（`net.nrzk.vfstub`） | VRCFury を入れずに、設定済みの VRCFury コンポーネントを（変換前のまま）保持するパッケージ。変換には SPSNDMF Migrator が別途必要です。 |
-| **SPSNDMF Migrator**（`net.nrzk.spsndmf-migrator`） | VRCFury / VRCFury Stub と SPS for NDMF の間で、SPS 関連のコンポーネントを相互に変換できるエディタ拡張。（Plug/Socket以外の関連コンポーネントはVRCFury→MAの片方向変換です。） |
-| **Contacts Play Mode Fixes**（`net.nrzk.contacts-playmode-fixes`） | Unity のプレイモードで Contact が正しく働くようにするエディタ拡張。SPS for NDMF を入れると一緒に入ります。 |
+| **SPSNDMF Migrator**（`net.nrzk.spsndmf-migrator`） | VRCFury / VRCFury Stub と SPS for NDMF の間で、SPS 関連のコンポーネントを相互に変換できるエディタ拡張。（一部のコンポーネントは片方向にしか変換できません。詳しくは [SPSNDMF Migrator](/migrator/overview/#変換対象) を参照してください。） |
+| **Contacts Play Mode Fixes**（`net.nrzk.contacts-playmode-fixes`） | Unity のプレイモードで Contact が正しく働くようにするエディタ拡張。SPS3 の SPS for NDMF（1.1551.0 以降）を入れると一緒に入ります。SPS1・SPS2 の SPS for NDMF には付いてきません。 |
 
 :::caution
 VRCFury Stub は **VRCFuryと同時にインストールすることはできません。** インストールする時はVRCFuryをアンインストールしてから！

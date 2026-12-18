@@ -18,19 +18,35 @@ OGB Haptics は、Plug / Socket の接触や挿入を、PC 上の OSC 触覚ア�
 
 ビルド時に、触覚アプリ向けの部品が作られなくなります。
 
-- Plug あたり 3 個、Socket あたり 2〜5 個の **Contact Receiver**（`OGB/Plug/…`・`OGB/Socket/…` というパラメータで値を出すもの。Socket の数は置き場所によって変わります）
-- 触覚アプリが使うパラメータ（`OGB/Enabled` など）
+作られなくなるものは、世代で数と名前が違います。
 
-オフにすると、触覚アプリ向けに `OGB/HapticsDisabled` というパラメータが加わります。
+| | SPS2（1.1442.x まで） | SPS3（1.1551.0 以降） |
+|---|---|---|
+| Contact Receiver の数 | Plug あたり 8 個、Socket あたり 4〜11 個 | Plug あたり 3 個、Socket あたり 2〜5 個 |
+| 値を出すパラメータ | `OGB/Pen/…`・`OGB/Orf/…` | `OGB/Plug/…`・`OGB/Socket/…` |
+| 触覚アプリとやり取りするためのパラメータ | `OGB_ENABLED`・`VFH/Version/…` | `OGB/Enabled` |
 
-これらは自分の PC の触覚アプリだけが読むもので、SPS の他の機能はどれも使っていません。オフにしても見た目や動作は変わりません。
+Socket の数は、置き場所によって変わります（腰にある Socket で増えます）。
+
+SPS3 では、オフにすると触覚アプリ向けに `OGB/HapticsDisabled` というパラメータが加わります。バージョンを知らせる `OGB/Version/…` は、オン / オフに関係なく付きます。
+
+これらは自分の PC の触覚アプリとやり取りするためのものです。そのため、オフにしても見た目や動作は変わりません。
+
+触覚アプリを起動していない間の扱いは、次のとおりです。
+
+- **SPS2**: どの Receiver も、触覚アプリを起動している間しか有効になりません。
+- **SPS3**: Plug の 3 個と、Socket の手や相手の接触を受ける Receiver（腰にある Socket の 0〜3 個）は、触覚アプリを起動している間しか有効になりません。Socket の深さを測る 2 個は、Socket がメニューで ON の間は有効です。
+
+SPS3 の Plug の深さの値は、SPS 本体の Receiver（Socket の位置を受け取るもの）から出しています。この Receiver は変形に使うので、オフにしても残ります。同じく、Socket に Depth Animations か Plug Entry Radius Animations を設定している場合、深さを測る Receiver のうちそれらが使うもの（既定では 2 個とも）は、オフにしても残ります。
 
 ## オフにしても変わらないこと
 
-- Plug の変形
+- Plug の変形（SPS1 の点光源、SPS2 の画面マーカー、SPS3 の Contacts による位置の伝達）
 - 位置ビーコン（Sender）。相手のアバターがこちらの Plug / Socket を検出する仕組みはそのまま残ります
-- Depth Animations、Plug Entry Radius Animations、Socket のメニュー ON の間に実行するアクション
+- Depth Animations、Plug Entry Radius Animations（SPS3）、Socket のメニュー ON の間に実行するアクション（SPS2 までの Active Animation）
 - メニューのトグルと Auto 選択
+
+手で触れたときに反応する範囲（SPS2 までの Hand touch zone）も、どの世代でもオフにすると作られません。
 
 **相手側には一切影響しません。** 自分の触覚デバイスへの出力が止まるだけで、相手の Socket / Plug の反応は変わりません。
 
@@ -39,6 +55,8 @@ OGB Haptics は、Plug / Socket の接触や挿入を、PC 上の OSC 触覚ア�
 この設定をオン / オフしても、アバターのパフォーマンスランクは変わりません。
 
 触覚アプリ向けの Contact Receiver はすべて **Local Only** で作られます。VRChat は Local Only の Receiver をパフォーマンスランクの Contacts 数に数えないため（[VRChat 公式ドキュメント](https://creators.vrchat.com/common-components/contacts/#filtering)）、オンにしてもランクは下がらず、オフにしてもランクは上がりません。触覚アプリ向けのパラメータも Contacts ではないのでランクには関係ありません。
+
+SPS3 で Socket に Depth Animations か Plug Entry Radius Animations を設定している場合、深さを測る Receiver のうちそれらが使うもの（既定では 2 個とも）は共有され、ランクに数えられます。共有された Receiver はこの設定をオフにしても残るので、オン / オフでランクが変わらないことは同じです。
 
 ただし、Local Only の Contacts にも **1アバターあたり 256 個**という上限があります。触覚アプリ向けの Receiver はこの上限には数えられます。
 

@@ -8,7 +8,7 @@ sidebar:
 
 ## SPS の変形
 
-[Plug](/spsndmf/plug/) は、近くにある [Socket](/spsndmf/socket/) の方向へ向けて、GPU 上のシェーダー計算によってリアルタイムに曲がります。この処理はビルド時に Plug のシェーダーへ組み込まれ、実行中は追加のスクリプトやアニメーションクリップを必要としません。
+[Plug](/spsndmf/plug/) は、近くにある [Socket](/spsndmf/socket/) の方向へ向けて、GPU 上のシェーダー計算によってリアルタイムに曲がります。この処理はビルド時に Plug のシェーダーへ組み込まれます。
 
 近くに複数の Socket がある場合は、タグ設定などをもとに対象が自動的に選ばれます。
 
@@ -17,6 +17,8 @@ sidebar:
 SPS2 は、Socket の位置や種類を **共有テクスチャ**を介して Plug へ伝えます。Socket 側のシェーダーが「どこに、どの種類の Socket があるか」を1枚のテクスチャに書き込み、Plug 側のシェーダーがそのテクスチャを読み取って、メッシュを対象の Socket へ向けて曲げます。GPU 上のシェーダー同士が共有のテクスチャをやり取りの場として使うイメージです。
 
 Unity の点光源を使わないため、[SPS1](/details/sps1/) のような「同時に認識できる Socket 数の実質的な上限」や「VRChat のライト設定への依存」がありません。多数の Plug / Socket を同時に扱えるほか、この方式によってタグでの絞り込みや複数段の経路（Guided Path）といった高度な指定も可能になっています。
+
+ただし、SPS1・DPS・TPS の Plug に見つけてもらうための点光源を出す Socket（**Enable Legacy Compatibility** がオン。既定でオン）どうしは、ゲーム内のメニューの **Legacy Compatibility**（既定でオン）がオンの間、1 つずつしか ON にできません。点光源を目印にする Plug は、SPS1 と同じ制約を受けるためです。
 
 この共有テクスチャは、実行時にシェーダー間でデータを受け渡すための一時的なもので、アバターに保存されるテクスチャ（画像アセット）ではありません。そのため、パフォーマンスランクの Texture VRAM には計上されません。
 
@@ -34,9 +36,9 @@ SPS2 の「Plug が Socket へ曲がる」というコアな動きは[共有テ�
 |---|---|---|---|---|---|---|
 | 位置ビーコン | Sender | 4×P | 2×S | 数える | 「ここに Plug／Socket がある」と発信する。下の Receiver が読む | Plug は常時／Socket はメニュー ON 時 |
 | 触覚通知（OGB） | Receiver | 8×P | (4〜11)×S | 数えない（Local Only） | 位置ビーコンを検知し、触覚アプリに接触・挿入を伝える | OSC 触覚アプリを起動している間だけ（[Enable SPS Haptics](/spsndmf/ogb-haptics/) をオフにすると生成されない） |
-| Depth Animations | Receiver | (1〜2)×P | (3〜6)×S | 数える | 挿入の深さを測り、ブレンドシェイプ等を動かす | [Depth Animations](/spsndmf/socket/) を設定したときだけ |
+| Depth Animations | Receiver | (1〜2)×P | (2〜4)×S | 数える | 挿入の深さを測り、ブレンドシェイプ等を動かす | [Depth Animations](/spsndmf/socket/) を設定したときだけ |
 | スケール検出 | Sender / Receiver | 1×P ＋ 1（アバターで共有） | 1×S | 数える | アバターの実際の大きさを測り、Depth Animations や DPS Tip Light の計算を補正する | Depth Animations・SPS パラメータ注入・DPS Tip Light のいずれかを使う Plug / Socket があるときだけ |
-| Auto 選択 | Receiver | — | 1（アバターで共有） | 数えない（Local Only） | 複数の Socket から最寄りを自動で選ぶ | Auto 対象の Socket が2個以上のとき |
+| Auto 選択 | Receiver | — | 1（アバターで共有） | 数えない（Local Only） | 複数の Socket から最寄りを自動で選ぶ | Auto 対象の Socket が2個以上のとき（Auto がオフでも有効） |
 
 ### パフォーマンスランクに数えられる数
 
@@ -50,14 +52,17 @@ VRChat は **Local Only** の Contact Receiver をパフォーマンスランク
 
 ### 実際に有効な Contacts の数
 
-干渉のしやすさは、生成された総数よりも**同時に有効な数**で決まります。通常のプレイ（OSC アプリなし）で実際に有効な Contacts の数は、**Plug の数**と、**メニューで ON にしている Socket の数**で決まります（OFF の Socket は 0）。
+干渉のしやすさは、生成された総数よりも**同時に有効な数**で決まります。通常のプレイ（OSC アプリなし、Auto はオフ）で実際に有効な Contacts の数は、**Plug の数**と、**メニューで ON にしている Socket の数**で決まります（OFF の Socket は 0）。
 
 | 世代 | 実際に有効な数（おおよそ） |
 |---|---|
 | SPS1 | 18 ×（Plug 数）＋ 6〜13 ×（ON の Socket 数） |
-| SPS2 | 4 ×（Plug 数）＋ 2 ×（ON の Socket 数） |
+| SPS2 | 4 ×（Plug 数）＋ 2 ×（ON の Socket 数）＋ 0〜1 |
+| SPS3 | 7〜9 ×（Plug 数）＋ 3 ×（ON の Socket 数）＋ 1〜2 |
 
-たとえば Plug 1・ON の Socket 1 なら、SPS1 は約 24〜31 個、SPS2 は約 6 個です。
+SPS2 の「＋ 0〜1」は Auto 選択用の Receiver で、Auto の対象になる Socket が 2 個以上あると作られ、Auto がオフでも有効です（Local Only）。
+
+たとえば Plug 1・ON の Socket 1 なら、SPS1 は約 24〜31 個、SPS2 は約 6 個、SPS3 は約 11〜14 個です（SPS3 の内訳は [SPS3 の詳細](/details/sps3/#実際に有効な-contacts-の数)）。
 
 SPS2 で少ないのは、触覚通知（OGB）の Receiver がゲートで無効だからです（アプリを起動すれば有効になります）。SPS1 はこのゲートが無く、さらに半径3mと大きい「SPS Plus」Receiver も常時有効なため、同時に有効な Contacts がずっと多くなります。
 
