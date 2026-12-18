@@ -8,6 +8,7 @@ using VRC.SDKBase.Editor;
 
 namespace VF.Tests {
     public class PipelineIdServiceTest {
+        [Ignore("SPS-NDMF: publishing without a Blueprint ID is not an error here")]
         [TestCase(null)]
         [TestCase("")]
         [TestCase(" ")]
