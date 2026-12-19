@@ -95,8 +95,10 @@ namespace VF.Prefabs {
             EditorSceneManager.SaveOpenScenes();
             AssetDatabase.SaveAssets();
 
-            var alreadyOpen = new HashSet<string>(openScenes.Select(s => s.path));
-            var opened = new List<Scene>();
+            var alreadyOpen = new HashSet<string>(openScenes.Where(s => s.isLoaded).Select(s => s.path));
+            var listed = new HashSet<string>(openScenes.Select(s => s.path));
+            var unload = new List<Scene>();
+            var remove = new List<Scene>();
             try {
                 var toOpen = AssetDatabase.FindAssets("t:SceneAsset")
                     .Select(AssetDatabase.GUIDToAssetPath)
@@ -106,17 +108,21 @@ namespace VF.Prefabs {
                     .ToList();
                 for (var i = 0; i < toOpen.Count; i++) {
                     Progress(i / (float)toOpen.Count * 0.3f, "progress.openingScenes", toOpen[i]);
-                    opened.Add(EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive));
+                    var scene = EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive);
+                    (listed.Contains(toOpen[i]) ? unload : remove).Add(scene);
                 }
 
                 var result = fn();
 
                 Progress(1, "progress.saving");
-                EditorSceneManager.SaveOpenScenes();
-                AssetDatabase.SaveAssets();
+                VRCFuryAssetDatabase.WithAssetEditing(() => {
+                    EditorSceneManager.SaveOpenScenes();
+                    AssetDatabase.SaveAssets();
+                });
                 return result;
             } finally {
-                foreach (var scene in opened) EditorSceneManager.CloseScene(scene, true);
+                foreach (var scene in unload) EditorSceneManager.CloseScene(scene, false);
+                foreach (var scene in remove) EditorSceneManager.CloseScene(scene, true);
                 EditorUtility.UnloadUnusedAssetsImmediate();
                 EditorUtility.ClearProgressBar();
             }
