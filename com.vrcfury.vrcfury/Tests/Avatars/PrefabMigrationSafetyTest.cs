@@ -109,6 +109,204 @@ namespace VF.Tests {
             }
         }
 
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AnInterruptedRunIsPutBackWhenTheUserAgrees(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true);
+
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALeftoverTemporaryCopyIsOnlyPutBackWhenTheUserAgrees(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
+
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => false);
+
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+
+                IReadOnlyList<string> asked = null;
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(files => {
+                    asked = files;
+                    return true;
+                });
+
+                Assert.That(asked, Is.EquivalentTo(work.assetPaths));
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALeftoverTemporaryCopyIsNotPutBackOverUnsavedSceneChanges(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
+                EditorSceneManager.MarkSceneDirty(SceneManager.GetSceneByPath(work.mainPath));
+
+                var asked = false;
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => {
+                    asked = true;
+                    return true;
+                });
+
+                var scene = SceneManager.GetSceneByPath(work.mainPath);
+                Assert.That(asked, Is.False);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(scene.isLoaded && scene.isDirty, Is.True, "the scene was not left open with its changes");
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void CreateRefusesToReplaceALeftoverTemporaryCopy(string version) {
+            using (var work = Prepare(version)) {
+                var files = Fixtures.Hashes(work.dir).Keys.Select(file => work.dir + "/" + file).ToList();
+                PrefabMigrationTemporaryCopy.Create(files);
+                var before = HashesOfCopy();
+
+                Assert.Throws<System.InvalidOperationException>(() => PrefabMigrationTemporaryCopy.Create(files));
+
+                Assert.That(HashesOfCopy(), Is.EqualTo(before));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+            }
+        }
+
+        [Test]
+        public void TheQuestionIsAskedOncePerEditorSession() {
+            if (!File.Exists(Fixtures.Marker)) Assert.Ignore("Runs only in the migration verification project");
+            if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) Assert.Ignore("A temporary copy is already there");
+
+            var key = PrefabMigrationTemporaryCopy.AskedKey;
+            var was = SessionState.GetBool(key, false);
+            try {
+                SessionState.EraseBool(key);
+                Assert.That(PrefabMigrationTemporaryCopy.ShouldAskOnLoad(), Is.False, "no folder, first load");
+                Assert.That(PrefabMigrationTemporaryCopy.ShouldAskOnLoad(), Is.False, "no folder, second load");
+
+                SessionState.EraseBool(key);
+                Directory.CreateDirectory(PrefabMigrationTemporaryCopy.Dir);
+                Assert.That(PrefabMigrationTemporaryCopy.ShouldAskOnLoad(), Is.True, "first load");
+                Assert.That(PrefabMigrationTemporaryCopy.ShouldAskOnLoad(), Is.False, "second load");
+            } finally {
+                PrefabMigrationTemporaryCopy.Discard();
+                SessionState.SetBool(key, was);
+            }
+        }
+
+        private class Work : System.IDisposable {
+            public string dir, mainPath, listedPath, migratedCopies;
+            public List<string> prefabPaths, assetPaths;
+            public Dictionary<string, string> original;
+            public string version;
+            public bool wasUnlocked;
+            public string lockedFile;
+
+            public void Dispose() {
+                if (lockedFile != null && File.Exists(lockedFile)) File.SetAttributes(lockedFile, FileAttributes.Normal);
+                PrefabMigrationTemporaryCopy.Discard();
+                if (migratedCopies != null && Directory.Exists(migratedCopies)) Directory.Delete(migratedCopies, true);
+                Fixtures.SetUnlocked(wasUnlocked);
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
+                Fixtures.CleanUp();
+            }
+        }
+
+        private static Work Prepare(string version) {
+            if (!File.Exists(Fixtures.Marker)) Assert.Ignore("Runs only in the migration verification project");
+            if (Fixtures.FixtureRoot() == null) Assert.Ignore("The fixtures are not next to this package");
+
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            var work = new Work { version = version, wasUnlocked = Fixtures.SetUnlocked(true) };
+            try {
+                work.dir = Fixtures.CopyFixtures(version);
+                work.mainPath = work.dir + "/main.unity";
+                work.listedPath = work.dir + "/listed.unity";
+                work.prefabPaths = Fixtures.PrefabPaths(work.dir);
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                if (Fixtures.Components(work.prefabPaths).All(c => PrefabInstanceMode.IsUpToDate(c.component))) {
+                    Assert.Ignore("nothing to migrate");
+                }
+                work.original = Fixtures.Hashes(work.dir);
+                work.assetPaths = work.original.Keys.Select(file => work.dir + "/" + file).ToList();
+                return work;
+            } catch {
+                work.Dispose();
+                throw;
+            }
+        }
+
+        /** Leaves the files as they are when unity dies halfway through saving: the first half migrated, the rest not. */
+        private static void Interrupt(Work work) {
+            work.migratedCopies = Path.Combine(Path.GetTempPath(), "spsndmf-migrated-" + System.Guid.NewGuid().ToString("N"));
+            Fixtures.MigrateWholeProject();
+            Directory.CreateDirectory(work.migratedCopies);
+            foreach (var file in work.original.Keys) File.Copy(Path.Combine(work.dir, file), Path.Combine(work.migratedCopies, file));
+            Assert.That(work.original.Keys.Where(file => Fixtures.Hashes(work.dir)[file] != work.original[file]), Is.Not.Empty, "the migration wrote nothing");
+
+            foreach (var file in work.original.Keys) {
+                File.Copy(Path.Combine(Fixtures.FixtureRoot(), work.version, file), Path.Combine(work.dir, file), true);
+            }
+            Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+            Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original), "the fixtures were not put back for the test");
+
+            PrefabMigrationTemporaryCopy.Create(work.assetPaths);
+            Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+            foreach (var file in work.original.Keys.OrderBy(f => f, System.StringComparer.Ordinal).Take(work.original.Count / 2 + 1)) {
+                File.Copy(Path.Combine(work.migratedCopies, file), Path.Combine(work.dir, file), true);
+            }
+            Assert.That(Fixtures.Hashes(work.dir), Is.Not.EqualTo(work.original), "the interrupted run changed nothing");
+        }
+
+        private static Dictionary<string, string> HashesOfCopy() {
+            using (var md5 = System.Security.Cryptography.MD5.Create()) {
+                return Directory.GetFiles(PrefabMigrationTemporaryCopy.Dir, "*", SearchOption.AllDirectories)
+                    .ToDictionary(f => f, f => System.BitConverter.ToString(md5.ComputeHash(File.ReadAllBytes(f))));
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ATemporaryCopyThatCouldNotBePutBackIsKept(string version) {
+            var exceptions = new List<string>();
+            Application.LogCallback collect = (message, trace, type) => {
+                if (type == LogType.Exception) exceptions.Add(message);
+            };
+            var switched = 0;
+            EditorSceneManager.NewSceneCreatedCallback onCreated = (scene, setup, mode) => switched++;
+            using (var work = Prepare(version)) {
+                var setup = EditorSceneManager.GetSceneManagerSetup();
+                PrefabMigrationTemporaryCopy.Create(work.assetPaths);
+                work.lockedFile = Path.Combine(work.dir, Path.GetFileName(work.assetPaths[0]));
+                File.SetAttributes(work.lockedFile, FileAttributes.ReadOnly);
+
+                Application.logMessageReceived += collect;
+                EditorSceneManager.newSceneCreated += onCreated;
+                try {
+                    Assert.DoesNotThrow(() => PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true));
+                } finally {
+                    Application.logMessageReceived -= collect;
+                    EditorSceneManager.newSceneCreated -= onCreated;
+                }
+
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.True);
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(exceptions, Has.Some.Contain("UnauthorizedAccess"), "the copy back did not fail on the read-only file");
+                Assert.That(switched, Is.GreaterThan(0), "the scenes were never switched, so the restore of them is not shown");
+                var after = EditorSceneManager.GetSceneManagerSetup();
+                Assert.That(
+                    after.Select(s => (s.path, s.isLoaded, s.isActive)),
+                    Is.EqualTo(setup.Select(s => (s.path, s.isLoaded, s.isActive))));
+            }
+        }
+
         private static VRCFuryHapticSocket Socket(string prefabPath) {
             return AssetDatabase.LoadAllAssetsAtPath(prefabPath).OfType<VRCFuryHapticSocket>().First();
         }
