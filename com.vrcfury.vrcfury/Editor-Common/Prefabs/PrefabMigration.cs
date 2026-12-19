@@ -73,7 +73,7 @@ namespace VF.Prefabs {
          */
         public static VisualElement CreateInspectorNotice(VRCFuryComponent c) {
             var container = new VisualElement();
-            if (!PrefabInstanceMode.Unlocked) return container;
+            if (!PrefabInstanceMode.ShouldSkipAutoUpgrade(c)) return container;
             if (PrefabInstanceMode.IsUpToDate(c)) return container;
 
             container.Add(VRCFuryEditorUtils.Info(SpsLocalization.Get("prefabMigration.notice")));
@@ -269,7 +269,23 @@ namespace VF.Prefabs {
             var pathsA = ManagedReferencePaths(soA);
             var pathsB = ManagedReferencePaths(soB);
             if (!pathsA.SetEquals(pathsB)) return true;
-            return pathsA.Any(path => !SerializedProperty.DataEquals(soA.FindProperty(path), soB.FindProperty(path)));
+            return pathsA.Any(path => ValueDiffers(soA.FindProperty(path), soB.FindProperty(path)));
+        }
+
+        /**
+         * An action that points at another object of the same prefab holds the instance's copy of that object on
+         * the instance and the asset's on the source. That is the same value, and unity stores no override for it.
+         */
+        private static bool ValueDiffers(SerializedProperty instance, SerializedProperty source) {
+            if (SerializedProperty.DataEquals(instance, source)) return false;
+            if (instance.propertyType == SerializedPropertyType.ObjectReference) {
+                var target = instance.objectReferenceValue;
+                return target == null || GetSource(target) != source.objectReferenceValue;
+            }
+            if (instance.propertyType == SerializedPropertyType.ManagedReference
+                && instance.managedReferenceFullTypename != source.managedReferenceFullTypename) return true;
+            // Whatever differs inside a compound value is found again on one of its own paths.
+            return instance.propertyType == SerializedPropertyType.String || !instance.hasChildren;
         }
 
         /**
@@ -281,7 +297,10 @@ namespace VF.Prefabs {
             var paths = new HashSet<string>();
             var it = so.GetIterator();
             var managedRefDepth = -1;
-            while (it.NextVisible(true)) {
+            var enterChildren = true;
+            while (it.Next(enterChildren)) {
+                enterChildren = it.propertyType != SerializedPropertyType.String
+                                && it.propertyType != SerializedPropertyType.ObjectReference;
                 if (managedRefDepth >= 0 && it.depth <= managedRefDepth) managedRefDepth = -1;
                 if (it.propertyType == SerializedPropertyType.ManagedReference && managedRefDepth < 0) {
                     managedRefDepth = it.depth;

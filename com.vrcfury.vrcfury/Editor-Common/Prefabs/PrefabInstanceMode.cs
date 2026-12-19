@@ -1,5 +1,6 @@
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VF.Component;
@@ -30,9 +31,10 @@ namespace VF.Prefabs {
         /**
          * Migrating one prefab asset on its own orphans the overrides that its instances carry, so in unlocked mode
          * migration may only run through PrefabMigration, which covers every instance in the same transaction.
+         * A prefab opened for editing is that asset, though unity does not count its contents as part of a prefab.
          */
         public static bool ShouldSkipAutoUpgrade(VRCFuryComponent c) {
-            return Unlocked && PrefabUtility.IsPartOfAnyPrefab(c);
+            return Unlocked && (PrefabUtility.IsPartOfAnyPrefab(c) || PrefabStageUtility.GetPrefabStage(c.gameObject) != null);
         }
 
         /**
