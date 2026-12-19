@@ -54,7 +54,7 @@ namespace VF.Tests {
                 instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
                 var source = prefab.GetComponent<VRCFuryHapticSocket>();
                 var copy = instance.GetComponent<VRCFuryHapticSocket>();
-                var differ = typeof(PrefabMigration).GetMethod("ManagedReferencesDiffer", BindingFlags.Static | BindingFlags.NonPublic);
+                var differ = typeof(PrefabMigrationRun).GetMethod("ManagedReferencesDiffer", BindingFlags.Static | BindingFlags.NonPublic);
 
                 Assert.That(differ.Invoke(null, new object[] { copy, source }), Is.False);
 
