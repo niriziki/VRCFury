@@ -1,10 +1,13 @@
+using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using VF.Component;
+using VF.Model.StateAction;
 using VF.Prefabs;
+using Object = UnityEngine.Object;
 
 namespace VF.Tests {
     [Category("VRCFury")]
@@ -35,6 +38,33 @@ namespace VF.Tests {
                 }
             }
             Assert.That(checkedFlags, Is.GreaterThanOrEqualTo(3), "the flags were not found");
+        }
+
+        [Test]
+        public void AnActionAimedInsideThePrefabIsNotAnOverride() {
+            var path = "Assets/PrefabInstanceModeTest-" + Guid.NewGuid().ToString("N") + ".prefab";
+            var obj = new GameObject("Socket");
+            GameObject instance = null;
+            try {
+                var inside = new GameObject("Inside");
+                inside.transform.SetParent(obj.transform, false);
+                new GameObject("Other").transform.SetParent(obj.transform, false);
+                obj.AddComponent<VRCFuryHapticSocket>().activeActions.actions.Add(new ObjectToggleAction { obj = inside });
+                var prefab = PrefabUtility.SaveAsPrefabAsset(obj, path);
+                instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                var source = prefab.GetComponent<VRCFuryHapticSocket>();
+                var copy = instance.GetComponent<VRCFuryHapticSocket>();
+                var differ = typeof(PrefabMigration).GetMethod("ManagedReferencesDiffer", BindingFlags.Static | BindingFlags.NonPublic);
+
+                Assert.That(differ.Invoke(null, new object[] { copy, source }), Is.False);
+
+                ((ObjectToggleAction)copy.activeActions.actions[0]).obj = instance.transform.Find("Other").gameObject;
+                Assert.That(differ.Invoke(null, new object[] { copy, source }), Is.True);
+            } finally {
+                if (instance != null) Object.DestroyImmediate(instance);
+                Object.DestroyImmediate(obj);
+                AssetDatabase.DeleteAsset(path);
+            }
         }
     }
 }
