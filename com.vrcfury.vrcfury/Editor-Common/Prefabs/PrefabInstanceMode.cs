@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -5,6 +6,7 @@ using VF.Component;
 using VF.Inspector;
 using VF.Model;
 using VF.Upgradeable;
+using VF.Utils;
 
 namespace VF.Prefabs {
     /**
@@ -33,7 +35,13 @@ namespace VF.Prefabs {
             return Unlocked && PrefabUtility.IsPartOfAnyPrefab(c);
         }
 
+        /**
+         * Upstream keys these migrations on a serialized flag and leaves the version number alone.
+         */
+        private static readonly string[] migrationFlags = { "offsetsInLocalUnits", "tagsUpgradedToChannels" };
+
         public static bool IsUpToDate(VRCFuryComponent c) {
+            if (migrationFlags.Any(flag => c.GetType().VFField(flag)?.GetValue(c) is false)) return false;
             var upToDate = true;
             UnitySerializationUtils.Iterate(c, visit => {
                 if (!visit.outgoingLink
