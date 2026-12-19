@@ -220,6 +220,7 @@ namespace VF.Prefabs {
                         IUpgradeableUtility.UpgradeRecursive(plan.target);
                     }
                     if (plan.target != null) plan.target.Dirty();
+                    if (plan.isInstance && plan.target != null) DropActionOverrides(plan.target);
                 }
 
                 var done = SpsLocalization.Get("prefabMigration.result.done", plans.Count);
@@ -234,6 +235,25 @@ namespace VF.Prefabs {
                     if (plan.scratch != null) Object.DestroyImmediate(plan.scratch);
                 }
                 EditorUtility.ClearProgressBar();
+            }
+        }
+
+        /**
+         * Copying a component onto an instance re-creates its actions, and unity then records every field of each one
+         * as an override, which cuts the instance off from later edits to the action in its source.
+         */
+        private static void DropActionOverrides(VRCFuryComponent instance) {
+            var root = PrefabUtility.GetOutermostPrefabInstanceRoot(instance);
+            var source = GetSource(instance);
+            var all = PrefabUtility.GetPropertyModifications(root);
+            if (root == null || source == null || all == null) return;
+            using (var so = new SerializedObject(instance)) {
+                var kept = all.Where(m => m.target != source
+                                          || !(m.propertyPath.StartsWith("managedReferences[")
+                                               || so.FindProperty(m.propertyPath)?.propertyType
+                                               == SerializedPropertyType.ManagedReference))
+                    .ToArray();
+                if (kept.Length != all.Length) PrefabUtility.SetPropertyModifications(root, kept);
             }
         }
 

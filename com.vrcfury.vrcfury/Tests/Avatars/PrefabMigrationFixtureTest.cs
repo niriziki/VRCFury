@@ -36,6 +36,8 @@ namespace VF.Tests {
             public readonly List<string> actionOverrides = new List<string>();
             public readonly List<string> changedBySecondRun = new List<string>();
             public string listedScene;
+            public int actionsChecked;
+            public readonly List<string> actionEditNotReaching = new List<string>();
         }
 
         private static readonly Dictionary<string, Outcome> outcomes = new Dictionary<string, Outcome>();
@@ -100,6 +102,13 @@ namespace VF.Tests {
         public void NoInstanceGetsActionOverrides(string version) {
             var outcome = Get(version);
             Assert.That(outcome.actionOverrides, Is.Empty);
+        }
+
+        [TestCaseSource(nameof(Versions))]
+        public void AnActionEditedInThePrefabReachesItsInstances(string version) {
+            var outcome = Get(version);
+            if (outcome.actionsChecked == 0) Assert.Ignore("The prefab's socket has no action");
+            Assert.That(outcome.actionEditNotReaching, Is.Empty);
         }
 
         [TestCaseSource(nameof(Versions))]
@@ -170,9 +179,49 @@ namespace VF.Tests {
                 withScenes.Invoke(null, new object[] { migrate });
                 var again = Hashes(dir);
                 outcome.changedBySecondRun.AddRange(before.Keys.Where(file => again[file] != before[file]));
+
+                EditAnActionInThePrefab(outcome, dir + "/A.prefab", mainPath, listedPath, prefabPaths);
             } finally {
                 unlocked.SetValue(mode, wasUnlocked);
             }
+        }
+
+        private const string FirstActionTarget = "activeActions.actions.Array.data[0].obj";
+
+        private static void EditAnActionInThePrefab(Outcome outcome, string prefabPath, string mainPath, string listedPath, List<string> prefabPaths) {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            var socket = AssetDatabase.LoadAllAssetsAtPath(prefabPath).OfType<VRCFuryHapticSocket>().FirstOrDefault();
+            if (socket == null) return;
+            GameObject newTarget;
+            using (var so = new SerializedObject(socket)) {
+                var prop = so.FindProperty(FirstActionTarget);
+                if (prop == null) return;
+                var current = prop.objectReferenceValue as GameObject;
+                newTarget = prefab.GetComponentsInChildren<Transform>(true)
+                    .Select(t => t.gameObject)
+                    .First(go => go != current);
+                prop.objectReferenceValue = newTarget;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            EditorUtility.SetDirty(socket);
+            PrefabUtility.SavePrefabAsset(prefab);
+            outcome.actionsChecked = 1;
+
+            Reload(mainPath, listedPath, prefabPaths);
+            var instances = 0;
+            foreach (var c in Components(new List<string>())) {
+                if (!(c.component is VRCFuryHapticSocket)) continue;
+                var end = c.component;
+                for (var s = PrefabUtility.GetCorrespondingObjectFromSource(end); s != null; s = PrefabUtility.GetCorrespondingObjectFromSource(end)) end = s;
+                if (end != AssetDatabase.LoadAllAssetsAtPath(prefabPath).OfType<VRCFuryHapticSocket>().First()) continue;
+                using (var so = new SerializedObject(c.component)) {
+                    var target = so.FindProperty(FirstActionTarget)?.objectReferenceValue;
+                    var reached = target != null && PrefabUtility.GetCorrespondingObjectFromOriginalSource(target) == newTarget;
+                    if (!reached) outcome.actionEditNotReaching.Add(c.key);
+                }
+                instances++;
+            }
+            if (instances == 0) outcome.actionEditNotReaching.Add("no instance of the prefab's socket in the scenes");
         }
 
         private static void Reload(string mainPath, string listedPath, List<string> prefabPaths) {
