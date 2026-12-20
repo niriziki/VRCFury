@@ -67,9 +67,18 @@ namespace VF.Prefabs {
                 foreach (var assetPath in assetPaths) {
                     File.Copy(Path.Combine(FilesDir, assetPath), FileUtil.GetPhysicalPath(assetPath), true);
                 }
-                foreach (var assetPath in assetPaths) {
-                    AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-                }
+                /*
+                 * A prefab asset imported before its sources is rebuilt from what they hold in memory, which is
+                 * still the migrated state when the run failed before saving. Importing a source also re-imports
+                 * what depends on it, and unity refuses that for a file it has not seen change yet, so all of them
+                 * are handed over in one batch.
+                 */
+                var held = new HashSet<string>(assetPaths);
+                VRCFuryAssetDatabase.WithAssetEditing(() => {
+                    foreach (var assetPath in assetPaths.OrderBy(p => AssetDatabase.GetDependencies(p, true).Count(held.Contains))) {
+                        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                    }
+                });
 
                 Discard();
                 return true;
@@ -112,7 +121,10 @@ namespace VF.Prefabs {
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s => s.isLoaded && s.isDirty)) {
+            if (Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s => s.isLoaded && s.isDirty)
+                || PrefabStageUtility.GetCurrentPrefabStage() != null
+                || HeldAssetPaths().Where(p => !p.EndsWith(".unity"))
+                    .Any(p => AssetDatabase.LoadAllAssetsAtPath(p).Any(EditorUtility.IsDirty))) {
                 var dirty = SpsLocalization.Get("prefabMigration.recover.dirtyScenes");
                 Debug.LogWarning(dirty);
                 if (!Application.isBatchMode) {

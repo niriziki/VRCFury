@@ -110,15 +110,140 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
-        public void AnInterruptedRunIsPutBackWhenTheUserAgrees(string version) {
+        public void AFailureWhileWritingLeavesEveryFileAsItWas(string version) {
+            using (var work = Prepare(version)) {
+                var values = Values(work);
+
+                PrefabMigrationRun.Outcome outcome = null;
+                var importErrors = ImportErrors(() => outcome = PrefabMigration.MigrateProject(probe: FailAt(PrefabMigrationRun.Stage.Written)));
+
+                AssertPutBack(work, outcome, values, importErrors);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AFailureAfterSavingPutsEveryFileBack(string version) {
+            using (var work = Prepare(version)) {
+                var values = Values(work);
+
+                PrefabMigrationRun.Outcome outcome = null;
+                var importErrors = ImportErrors(() => outcome = PrefabMigration.MigrateProject(probe: FailAt(PrefabMigrationRun.Stage.Saved)));
+
+                AssertPutBack(work, outcome, values, importErrors);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AFailureBeforeWritingLeavesEveryFileAsItWas(string version) {
+            using (var work = Prepare(version)) {
+                var setup = EditorSceneManager.GetSceneManagerSetup();
+                PrefabMigrationRun.Outcome outcome = null;
+
+                using (new FileStream(Path.Combine(work.dir, "Outer Variant.prefab"), FileMode.Open, FileAccess.Read, FileShare.None)) {
+                    Assert.DoesNotThrow(() => outcome = PrefabMigration.MigrateProject());
+                }
+
+                Assert.That(outcome.completed, Is.False);
+                Assert.That(outcome.restored, Is.True);
+                Assert.That(outcome.error, Is.Not.Null);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+                Assert.That(
+                    EditorSceneManager.GetSceneManagerSetup().Select(s => (s.path, s.isLoaded, s.isActive)),
+                    Is.EqualTo(setup.Select(s => (s.path, s.isLoaded, s.isActive))));
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AWriteThatDidNotReachTheFileIsCaughtAndUndone(string version) {
+            using (var work = Prepare(version)) {
+                const string variant = "A Variant.prefab";
+                var variantWritten = false;
+
+                PrefabMigrationRun.Outcome outcome = null;
+                var importErrors = ImportErrors(() => outcome = PrefabMigration.MigrateProject(probe: stage => {
+                    if (stage != PrefabMigrationRun.Stage.Saved) return;
+                    variantWritten = Fixtures.Hashes(work.dir)[variant] != work.original[variant];
+                    File.Copy(Path.Combine(Fixtures.FixtureRoot(), version, variant), Path.Combine(work.dir, variant), true);
+                }));
+
+                Assert.That(importErrors, Is.Empty, "imports refused while the files were put back");
+                Assert.That(variantWritten, Is.True, "the migration did not write the prefab variant");
+                Assert.That(outcome.mismatched, Is.Not.Empty, outcome.error?.ToString());
+                Assert.That(outcome.completed, Is.False);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ACompletedRunLeavesNoTemporaryCopy(string version) {
+            using (var work = Prepare(version)) {
+                var targets = Fixtures.Components(work.prefabPaths).Count(c => !PrefabInstanceMode.IsUpToDate(c.component));
+
+                var outcome = PrefabMigration.MigrateProject();
+
+                Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Assert.That(outcome.written, Is.EqualTo(targets));
+                Assert.That(outcome.mismatched, Is.Empty);
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AMigrationDoesNotStartWhileATemporaryCopyIsLeft(string version) {
             using (var work = Prepare(version)) {
                 Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
 
-                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true);
+                var outcome = PrefabMigration.MigrateProject();
 
-                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
-                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
-                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+                Assert.That(outcome.refused, Is.Not.Null);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALeftoverTemporaryCopyIsNotPutBackOverUnsavedPrefabChanges(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
+                var prefabPath = work.dir + "/A.prefab";
+                EditorUtility.SetDirty(Socket(prefabPath));
+
+                var asked = false;
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => {
+                    asked = true;
+                    return true;
+                });
+
+                Assert.That(asked, Is.False);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(EditorUtility.IsDirty(Socket(prefabPath)), Is.True, "the prefab asset lost its unsaved changes");
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALeftoverTemporaryCopyIsNotPutBackWhilePrefabModeIsOpen(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
+                try {
+                    Assert.That(PrefabStageUtility.OpenPrefab(work.dir + "/Outer.prefab"), Is.Not.Null, "Prefab Mode did not open");
+
+                    var asked = false;
+                    PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => {
+                        asked = true;
+                        return true;
+                    });
+
+                    Assert.That(asked, Is.False);
+                    Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                } finally {
+                    StageUtility.GoToMainStage();
+                }
             }
         }
 
@@ -133,12 +258,15 @@ namespace VF.Tests {
                 Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
                 Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
 
+                // As the editor does when it starts again after the interrupted run.
+                Fixtures.ImportTogether(work.prefabPaths);
                 IReadOnlyList<string> asked = null;
-                PrefabMigrationTemporaryCopy.RecoverInterrupted(files => {
+                var importErrors = ImportErrors(() => PrefabMigrationTemporaryCopy.RecoverInterrupted(files => {
                     asked = files;
                     return true;
-                });
+                }));
 
+                Assert.That(importErrors, Is.Empty, "imports refused while the files were put back");
                 Assert.That(asked, Is.EquivalentTo(work.assetPaths));
                 Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
                 Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
@@ -264,6 +392,55 @@ namespace VF.Tests {
                 File.Copy(Path.Combine(work.migratedCopies, file), Path.Combine(work.dir, file), true);
             }
             Assert.That(Fixtures.Hashes(work.dir), Is.Not.EqualTo(work.original), "the interrupted run changed nothing");
+        }
+
+        private static List<string> ImportErrors(System.Action action) {
+            var found = new List<string>();
+            Application.LogCallback collect = (message, trace, type) => {
+                if (message.Contains("Build asset version error")) found.Add(message);
+            };
+            Application.logMessageReceived += collect;
+            try {
+                action();
+            } finally {
+                Application.logMessageReceived -= collect;
+            }
+            return found;
+        }
+
+        private static System.Action<PrefabMigrationRun.Stage> FailAt(PrefabMigrationRun.Stage at) {
+            return stage => {
+                if (stage == at) throw new System.Exception("failure injected at " + stage);
+            };
+        }
+
+        private static Dictionary<string, string> Values(Work work) {
+            return Fixtures.Components(work.prefabPaths).ToDictionary(c => c.key, c => Fixtures.Describe(c.component));
+        }
+
+        private static void AssertPutBack(Work work, PrefabMigrationRun.Outcome outcome, Dictionary<string, string> values, List<string> importErrors) {
+            Assert.That(outcome.completed, Is.False);
+            Assert.That(outcome.restored, Is.True, outcome.error?.ToString());
+            Assert.That(
+                importErrors.Select(e => "import refused: " + e).Concat(ValueDifferences(work, values)),
+                Is.Empty, "right after putting the files back");
+            Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original), "files after putting them back");
+            EditorSceneManager.SaveOpenScenes();
+            AssetDatabase.SaveAssets();
+            Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original), "files after saving what was left in memory");
+            Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+            Assert.That(ValueDifferences(work, values), Is.Empty, "values after re-importing");
+        }
+
+        private static List<string> ValueDifferences(Work work, Dictionary<string, string> values) {
+            var after = Values(work);
+            return values.Keys.Union(after.Keys)
+                .Where(key => !values.ContainsKey(key) || !after.ContainsKey(key) || after[key] != values[key])
+                .Select(key => key + "\n" + Fixtures.Difference(
+                    values.TryGetValue(key, out var was) ? was : "",
+                    after.TryGetValue(key, out var now) ? now : null))
+                .ToList();
         }
 
         private static Dictionary<string, string> HashesOfCopy() {

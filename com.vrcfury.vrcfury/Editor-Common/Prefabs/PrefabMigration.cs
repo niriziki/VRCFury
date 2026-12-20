@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -58,9 +59,13 @@ namespace VF.Prefabs {
             );
             if (!ok) return;
 
+            if (PrefabMigrationTemporaryCopy.Pending) {
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(PrefabMigrationTemporaryCopy.ConfirmInEditor);
+                return;
+            }
             DialogUtils.DisplayDialog(
                 SpsLocalization.Get("prefabMigration.title"),
-                WithProjectScenesOpen(Migrate),
+                Message(MigrateProject()),
                 SpsLocalization.Get("prefabMigration.ok")
             );
         }
@@ -84,14 +89,23 @@ namespace VF.Prefabs {
          * its component is loaded. Scenes shipped inside read-only packages are skipped: unity refuses to open them
          * with a modal dialog, and nothing in them could be written anyway.
          */
-        private static string WithProjectScenesOpen(Func<string> fn) {
+        internal static PrefabMigrationRun.Outcome MigrateProject(
+            Func<PrefabMigrationRun.Survey, bool> confirm = null,
+            Action<PrefabMigrationRun.Stage> probe = null
+        ) {
+            if (PrefabMigrationTemporaryCopy.Pending) {
+                return new PrefabMigrationRun.Outcome {
+                    refused = SpsLocalization.Get("prefabMigration.log.pending", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir))
+                };
+            }
             var openScenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
             if (openScenes.Any(s => string.IsNullOrEmpty(s.path))) {
-                return SpsLocalization.Get("prefabMigration.result.unsavedScene");
+                return new PrefabMigrationRun.Outcome { refused = SpsLocalization.Get("prefabMigration.result.unsavedScene") };
             }
 
             EditorSceneManager.SaveOpenScenes();
             AssetDatabase.SaveAssets();
+            var before = EditorSceneManager.GetSceneManagerSetup();
 
             var alreadyOpen = new HashSet<string>(openScenes.Where(s => s.isLoaded).Select(s => s.path));
             var listed = new HashSet<string>(openScenes.Select(s => s.path));
@@ -110,20 +124,48 @@ namespace VF.Prefabs {
                     (listed.Contains(toOpen[i]) ? unload : remove).Add(scene);
                 }
 
-                var result = fn();
-
-                Progress(1, "progress.saving");
-                VRCFuryAssetDatabase.WithAssetEditing(() => {
-                    EditorSceneManager.SaveOpenScenes();
-                    AssetDatabase.SaveAssets();
-                });
-                return result;
+                Progress(0.3f, "progress.scanning");
+                using (var survey = PrefabMigrationRun.Plan()) {
+                    if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
+                    return PrefabMigrationRun.Execute(survey, before, probe);
+                }
             } finally {
-                foreach (var scene in unload) EditorSceneManager.CloseScene(scene, false);
-                foreach (var scene in remove) EditorSceneManager.CloseScene(scene, true);
+                // Putting the files back already restored the scenes as they were, which leaves these handles invalid.
+                foreach (var scene in unload.Where(s => s.IsValid())) EditorSceneManager.CloseScene(scene, false);
+                foreach (var scene in remove.Where(s => s.IsValid())) EditorSceneManager.CloseScene(scene, true);
                 EditorUtility.UnloadUnusedAssetsImmediate();
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        internal static string Message(PrefabMigrationRun.Outcome outcome) {
+            if (outcome.refused != null) return outcome.refused;
+            if (!outcome.completed) {
+                return outcome.restored
+                    ? SpsLocalization.Get("prefabMigration.result.rolledBack")
+                    : SpsLocalization.Get("prefabMigration.restoreFailed", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir));
+            }
+            if (outcome.written == 0 && outcome.blocked.Count == 0 && outcome.skipped.Count == 0) {
+                return SpsLocalization.Get("prefabMigration.result.upToDate") + BrokenNote(outcome.broken);
+            }
+            if (outcome.written == 0 && outcome.blocked.Count > 0) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.aborted")
+                               + "\n" + string.Join("\n", outcome.blocked));
+                return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count);
+            }
+
+            var done = SpsLocalization.Get("prefabMigration.result.done", outcome.written);
+            if (outcome.blocked.Count > 0) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
+                               + "\n" + string.Join("\n", outcome.blocked));
+                done += "\n\n" + SpsLocalization.Get("prefabMigration.result.blocked", outcome.leftOut);
+            }
+            if (outcome.skipped.Count > 0) {
+                Debug.LogWarning(SpsLocalization.Get("prefabMigration.log.skipped")
+                                 + "\n" + string.Join("\n", outcome.skipped));
+                done += "\n\n" + SpsLocalization.Get("prefabMigration.result.skipped", outcome.skipped.Count);
+            }
+            return done + BrokenNote(outcome.broken);
         }
 
         internal static void Progress(float fraction, string key, params object[] args) {
@@ -132,41 +174,6 @@ namespace VF.Prefabs {
                 SpsLocalization.Get("prefabMigration." + key, args),
                 fraction
             );
-        }
-
-        private static string Migrate() {
-            Progress(0.3f, "progress.scanning");
-            try {
-                using (var survey = PrefabMigrationRun.Plan()) {
-                    if (survey.items.Count == 0 && survey.blocked.Count == 0 && survey.skipped.Count == 0) {
-                        return SpsLocalization.Get("prefabMigration.result.upToDate") + BrokenNote(survey.broken);
-                    }
-
-                    if (survey.items.Count == 0 && survey.blocked.Count > 0) {
-                        Debug.LogError(SpsLocalization.Get("prefabMigration.log.aborted")
-                                       + "\n" + string.Join("\n", survey.blocked));
-                        return SpsLocalization.Get("prefabMigration.result.aborted", survey.blocked.Count);
-                    }
-
-                    PrefabMigrationRun.Write(survey);
-
-                    var done = SpsLocalization.Get("prefabMigration.result.done", survey.items.Count);
-                    if (survey.blocked.Count > 0) {
-                        var blocked = SpsLocalization.Get("prefabMigration.result.blocked", survey.leftOut);
-                        Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
-                                       + "\n" + string.Join("\n", survey.blocked));
-                        done += "\n\n" + blocked;
-                    }
-                    if (survey.skipped.Count > 0) {
-                        Debug.LogWarning(SpsLocalization.Get("prefabMigration.log.skipped")
-                                         + "\n" + string.Join("\n", survey.skipped));
-                        done += "\n\n" + SpsLocalization.Get("prefabMigration.result.skipped", survey.skipped.Count);
-                    }
-                    return done + BrokenNote(survey.broken);
-                }
-            } finally {
-                EditorUtility.ClearProgressBar();
-            }
         }
 
         /**

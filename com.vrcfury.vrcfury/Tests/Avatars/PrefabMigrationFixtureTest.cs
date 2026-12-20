@@ -151,11 +151,7 @@ namespace VF.Tests {
         }
 
         internal static string MigrateWholeProject() {
-            var migration = typeof(PrefabMigration);
-            var flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
-            var migrate = (Func<string>)Delegate.CreateDelegate(typeof(Func<string>), migration.GetMethod("Migrate", flags, null, Type.EmptyTypes, null));
-            var withScenes = migration.GetMethod("WithProjectScenesOpen", flags);
-            return (string)withScenes.Invoke(null, new object[] { migrate });
+            return PrefabMigration.Message(PrefabMigration.MigrateProject());
         }
 
         private static void Run(string version, Outcome outcome) {
@@ -248,9 +244,22 @@ namespace VF.Tests {
         internal static void Reload(string mainPath, string listedPath, List<string> prefabPaths) {
             AssetDatabase.SaveAssets();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            foreach (var path in prefabPaths) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            ImportTogether(prefabPaths);
             EditorSceneManager.OpenScene(mainPath, OpenSceneMode.Single);
             EditorSceneManager.OpenScene(listedPath, OpenSceneMode.Additive);
+        }
+
+        /**
+         * Importing a prefab one at a time also re-imports what depends on it, and unity refuses that for a file it
+         * has not seen change yet.
+         */
+        internal static void ImportTogether(IEnumerable<string> paths) {
+            AssetDatabase.StartAssetEditing();
+            try {
+                foreach (var path in paths) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            } finally {
+                AssetDatabase.StopAssetEditing();
+            }
         }
 
         internal static Dictionary<string, string> Hashes(string dir) {
@@ -332,7 +341,7 @@ namespace VF.Tests {
             return string.Join("\n", lines);
         }
 
-        private static string Difference(string expected, string actual) {
+        internal static string Difference(string expected, string actual) {
             if (actual == null) return "  the object is gone";
             var e = expected.Split('\n');
             var a = new HashSet<string>(actual.Split('\n'));

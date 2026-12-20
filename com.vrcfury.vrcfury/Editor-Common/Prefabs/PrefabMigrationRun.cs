@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using VF.Component;
 using VF.Inspector;
 using VF.Upgradeable;
@@ -39,19 +41,120 @@ namespace VF.Prefabs {
             }
         }
 
+        internal enum Stage { Written, Saved }
+
+        internal class Outcome {
+            public string refused;
+            public bool completed;
+            public bool restored;
+            public int written;
+            public int leftOut;
+            public List<string> mismatched = new List<string>();
+            public List<string> blocked = new List<string>();
+            public List<string> skipped = new List<string>();
+            public List<string> broken = new List<string>();
+            public Exception error;
+        }
+
+        /**
+         * Unity can drop a write on the way to disk without any error (a prefab that is not saved yet when its source
+         * is saved gets re-imported from its old file), so every component is looked up again after saving and
+         * compared with what it was meant to become. Anything short of a full match puts every file back, since a
+         * scene file is shared by several migration groups and cannot be put back for one of them alone.
+         */
+        internal static Outcome Execute(Survey survey, SceneSetup[] before, Action<Stage> probe = null) {
+            var outcome = new Outcome {
+                leftOut = survey.leftOut,
+                blocked = survey.blocked.ToList(),
+                skipped = survey.skipped.ToList(),
+                broken = survey.broken.ToList()
+            };
+            if (survey.items.Count == 0) {
+                outcome.completed = true;
+                return outcome;
+            }
+
+            List<(GlobalObjectId id, string where, string value)> expected;
+            List<string> files;
+            try {
+                expected = survey.items.Select(item => (
+                    id: GlobalObjectId.GetGlobalObjectIdSlow(item.target),
+                    where: Where(item.target),
+                    value: item.upgraded == null ? null : Describe(item.upgraded)
+                )).ToList();
+                files = survey.Files();
+                PrefabMigrationTemporaryCopy.Create(files);
+            } catch (Exception e) {
+                Debug.LogException(e);
+                // A copy that refused to replace one left by an earlier run is not ours to remove.
+                if (!PrefabMigrationTemporaryCopy.Pending) PrefabMigrationTemporaryCopy.Discard();
+                outcome.error = e;
+                outcome.restored = true;
+                return outcome;
+            }
+
+            var mismatched = new List<string>();
+            var unsaved = new List<string>();
+            try {
+                VRCFuryAssetDatabase.WithAssetEditing(() => {
+                    Write(survey);
+                    outcome.written = survey.items.Count;
+                    probe?.Invoke(Stage.Written);
+                    PrefabMigration.Progress(1, "progress.saving");
+                    EditorSceneManager.SaveOpenScenes();
+                    AssetDatabase.SaveAssets();
+                });
+                probe?.Invoke(Stage.Saved);
+                foreach (var file in files.Where(f => !f.EndsWith(".unity"))) {
+                    AssetDatabase.ImportAsset(file, ImportAssetOptions.ForceUpdate);
+                }
+
+                foreach (var (id, where, value) in expected) {
+                    var now = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
+                    if ((now == null ? null : Describe(now)) != value) {
+                        mismatched.Add(where);
+                    } else if (now != null && EditorUtility.IsPersistent(now) && EditorUtility.IsDirty(now)) {
+                        unsaved.Add(where);
+                    }
+                }
+                for (var i = 0; i < SceneManager.sceneCount; i++) {
+                    var scene = SceneManager.GetSceneAt(i);
+                    if (scene.isLoaded && scene.isDirty) unsaved.Add(scene.path);
+                }
+            } catch (Exception e) {
+                outcome.error = e;
+            }
+            outcome.mismatched.AddRange(mismatched.Concat(unsaved));
+
+            if (outcome.error == null && outcome.mismatched.Count == 0) {
+                PrefabMigrationTemporaryCopy.Discard();
+                outcome.completed = true;
+                return outcome;
+            }
+            if (outcome.error != null) Debug.LogException(outcome.error);
+            if (mismatched.Count > 0) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.mismatched") + "\n" + string.Join("\n", mismatched));
+            }
+            if (unsaved.Count > 0) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.unsaved") + "\n" + string.Join("\n", unsaved));
+            }
+            outcome.restored = PrefabMigrationTemporaryCopy.Restore(before);
+            return outcome;
+        }
+
         internal static Survey Plan() {
             var survey = new Survey();
             try {
                 var all = BulkUpgradeUtils.FindAll<VRCFuryComponent>().Where(c => c != null).ToList();
-                survey.broken.AddRange(all.Where(c => c.IsBroken()).Select(Describe));
+                survey.broken.AddRange(all.Where(c => c.IsBroken()).Select(Where));
                 var targets = all.Where(c => !c.IsBroken() && !PrefabInstanceMode.IsUpToDate(c)).ToList();
-                var plans = survey.items;
+                var items = survey.items;
                 var blocked = survey.blocked;
                 var blockedGroups = new HashSet<object>();
                 var planned = new List<VRCFuryComponent>();
 
                 foreach (var target in targets) {
-                    PrefabMigration.Progress(0.4f + plans.Count / (float)targets.Count * 0.3f, "progress.planning");
+                    PrefabMigration.Progress(0.4f + items.Count / (float)targets.Count * 0.3f, "progress.planning");
                     /*
                      * Nothing can be written to a read-only package, but its instances still can be, and they are
                      * what the user actually works with. Leaving the source behind means an instance ends up holding
@@ -59,7 +162,7 @@ namespace VF.Prefabs {
                      * that can never be migrated at all.
                      */
                     if (PrefabUtility.IsPartOfPrefabAsset(target) && PrefabUtility.IsPartOfImmutablePrefab(target)) {
-                        survey.skipped.Add(Describe(target));
+                        survey.skipped.Add(Where(target));
                         continue;
                     }
                     planned.Add(target);
@@ -68,11 +171,11 @@ namespace VF.Prefabs {
                     try {
                         upgraded = VRCFuryComponentEditor.CreateUpgradedClone(target, out scratch);
                     } catch (Exception e) {
-                        blocked.Add($"{Describe(target)}: " + SpsLocalization.Get("prefabMigration.blocked.failed", e.Message));
+                        blocked.Add($"{Where(target)}: " + SpsLocalization.Get("prefabMigration.blocked.failed", e.Message));
                         blockedGroups.Add(MigrationGroupKey(target));
                         continue;
                     }
-                    plans.Add(new Item {
+                    items.Add(new Item {
                         target = target,
                         upgraded = upgraded,
                         scratch = scratch,
@@ -80,31 +183,31 @@ namespace VF.Prefabs {
                     });
                 }
 
-                var planByTarget = new Dictionary<VRCFuryComponent, Item>();
-                foreach (var plan in plans) planByTarget[plan.target] = plan;
+                var itemByTarget = new Dictionary<VRCFuryComponent, Item>();
+                foreach (var item in items) itemByTarget[item.target] = item;
 
-                foreach (var plan in plans.Where(p => p.isInstance)) {
-                    if (plan.upgraded == null || plan.scratch.GetComponents<VRCFuryComponent>().Length != 1) {
-                        blocked.Add($"{Describe(plan.target)}: "
+                foreach (var item in items.Where(p => p.isInstance)) {
+                    if (item.upgraded == null || item.scratch.GetComponents<VRCFuryComponent>().Length != 1) {
+                        blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
-                        blockedGroups.Add(MigrationGroupKey(plan.target));
+                        blockedGroups.Add(MigrationGroupKey(item.target));
                         continue;
                     }
-                    var source = GetSource(plan.target);
+                    var source = GetSource(item.target);
                     if (source == null) continue;
-                    var sourceState = planByTarget.TryGetValue(source, out var sourcePlan)
-                        ? (Object)sourcePlan.upgraded
+                    var sourceState = itemByTarget.TryGetValue(source, out var sourceItem)
+                        ? (Object)sourceItem.upgraded
                         : source;
                     if (sourceState == null) {
-                        blocked.Add($"{Describe(plan.target)}: "
+                        blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
-                        blockedGroups.Add(MigrationGroupKey(plan.target));
+                        blockedGroups.Add(MigrationGroupKey(item.target));
                         continue;
                     }
-                    if (ManagedReferencesDiffer(plan.upgraded, sourceState)) {
-                        blocked.Add($"{Describe(plan.target)}: "
+                    if (ManagedReferencesDiffer(item.upgraded, sourceState)) {
+                        blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.managedReference"));
-                        blockedGroups.Add(MigrationGroupKey(plan.target));
+                        blockedGroups.Add(MigrationGroupKey(item.target));
                     }
                 }
 
@@ -113,9 +216,9 @@ namespace VF.Prefabs {
                  * group is migrated whole or not at all.
                  */
                 survey.leftOut = planned.Count(t => blockedGroups.Contains(MigrationGroupKey(t)));
-                foreach (var plan in plans.Where(p => blockedGroups.Contains(MigrationGroupKey(p.target))).ToList()) {
-                    if (plan.scratch != null) Object.DestroyImmediate(plan.scratch);
-                    plans.Remove(plan);
+                foreach (var item in items.Where(p => blockedGroups.Contains(MigrationGroupKey(p.target))).ToList()) {
+                    if (item.scratch != null) Object.DestroyImmediate(item.scratch);
+                    items.Remove(item);
                 }
                 return survey;
             } catch {
@@ -235,10 +338,36 @@ namespace VF.Prefabs {
             return paths;
         }
 
-        private static string Describe(VRCFuryComponent c) {
+        private static string Where(VRCFuryComponent c) {
             var path = AssetDatabase.GetAssetPath(c);
             if (string.IsNullOrEmpty(path)) path = c.gameObject.scene.path;
             return $"{c.GetType().Name} on {c.owner().GetPath()} ({path})";
+        }
+
+        /** Unity's own fields are left out, since they always differ between a component and its upgraded clone. */
+        internal static string Describe(Object component) {
+            var lines = new List<string>();
+            using (var so = new SerializedObject(component)) {
+                var it = so.GetIterator();
+                var enter = true;
+                while (it.Next(enter)) {
+                    enter = it.propertyType != SerializedPropertyType.String && it.propertyType != SerializedPropertyType.ObjectReference;
+                    if (it.depth == 0 && (it.name.StartsWith("m_") || it.name == "references"
+                                          || it.name == "unityVersion" || it.name == "vrcfuryVersion")) {
+                        enter = false;
+                        continue;
+                    }
+                    if (it.propertyType == SerializedPropertyType.ManagedReference) {
+                        lines.Add(it.propertyPath + " = <" + it.managedReferenceFullTypename + ">");
+                    } else if (it.propertyType == SerializedPropertyType.ObjectReference) {
+                        var target = it.objectReferenceValue;
+                        lines.Add(it.propertyPath + " = " + (target == null ? "null" : target.name + " <" + target.GetType().Name + ">"));
+                    } else if (it.propertyType == SerializedPropertyType.String || !it.hasChildren) {
+                        lines.Add(it.propertyPath + " = " + it.boxedValue);
+                    }
+                }
+            }
+            return string.Join("\n", lines);
         }
     }
 }
