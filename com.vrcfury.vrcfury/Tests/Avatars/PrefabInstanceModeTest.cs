@@ -5,21 +5,48 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using VF.Component;
+using VF.Model;
 using VF.Model.StateAction;
 using VF.Prefabs;
+using VF.Upgradeable;
 using Object = UnityEngine.Object;
 
 namespace VF.Tests {
     [Category("VRCFury")]
     public class PrefabInstanceModeTest {
+        internal class UnlistedMigrationComponent : VRCFuryComponent {
+            [SerializeField] public int units;
+
+            public override bool Upgrade(int fromVersion) {
+                if (units < 0) {
+                    units = 0;
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        [Test]
+        public void AMigrationNoListNamesIsStillSeen() {
+            var obj = new GameObject("Unlisted");
+            try {
+                var c = obj.AddComponent<UnlistedMigrationComponent>();
+                c.units = -1;
+                Assert.That(PrefabInstanceMode.IsUpToDate(c), Is.False);
+                c.units = 0;
+                Assert.That(PrefabInstanceMode.IsUpToDate(c), Is.True);
+            } finally {
+                Object.DestroyImmediate(obj);
+            }
+        }
+
         /**
-         * A migration flag is a private serialized bool that a new component starts with set.
-         * A flag that upstream adds later fails here until PrefabInstanceMode knows it.
+         * A new component starts up to date, and one whose serialized migration flag is cleared is not.
          */
         [Test]
         public void AComponentThatStillOwesAFlagMigrationIsNotUpToDate() {
             var checkedFlags = 0;
-            foreach (var type in TypeCache.GetTypesDerivedFrom<VRCFuryComponent>().Where(t => !t.IsAbstract)) {
+            foreach (var type in TypeCache.GetTypesDerivedFrom<VRCFuryComponent>().Where(t => !t.IsAbstract && t != typeof(VRCFury))) {
                 var obj = new GameObject(type.Name);
                 try {
                     var c = (VRCFuryComponent)obj.AddComponent(type);
@@ -37,7 +64,58 @@ namespace VF.Tests {
                     Object.DestroyImmediate(obj);
                 }
             }
-            Assert.That(checkedFlags, Is.GreaterThanOrEqualTo(3), "the flags were not found");
+            Assert.That(checkedFlags, Is.GreaterThanOrEqualTo(1), "the flags were not found");
+        }
+
+        [Test]
+        public void AnOldVersionIsNotUpToDate() {
+            var obj = new GameObject("Socket");
+            try {
+                var socket = obj.AddComponent<VRCFuryHapticSocket>();
+                Assert.That(PrefabInstanceMode.IsUpToDate(socket), Is.True);
+                ((IUpgradeable)socket).Version = 1;
+                Assert.That(PrefabInstanceMode.IsUpToDate(socket), Is.False);
+            } finally {
+                Object.DestroyImmediate(obj);
+            }
+        }
+
+        [Test]
+        public void ARenamedAssetIsNotAMigration() {
+            var obj = new GameObject("Plug");
+            var texture = new Texture2D(1, 1);
+            try {
+                var plug = obj.AddComponent<VRCFuryHapticPlug>();
+                plug.textureMask = texture;
+                plug.textureMask.id = "stale|old.png|old";
+                Assert.That(PrefabInstanceMode.IsUpToDate(plug), Is.True);
+            } finally {
+                Object.DestroyImmediate(obj);
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void TheCheckLeavesTheComponentAndTheHooksAlone() {
+            var obj = new GameObject("Both");
+            try {
+                var socket = obj.AddComponent<VRCFuryHapticSocket>();
+                var plug = obj.AddComponent<VRCFuryHapticPlug>();
+                foreach (var c in new VRCFuryComponent[] { socket, plug }) {
+                    ((IUpgradeable)c).Version = 1;
+                    var json = EditorJsonUtility.ToJson(c);
+                    var sync = GuidWrapper.SyncExt;
+                    var fake = VRCFury.RunningFakeUpgrade;
+                    var objects = Resources.FindObjectsOfTypeAll(c.GetType()).Length;
+                    Assert.That(PrefabInstanceMode.IsUpToDate(c), Is.False);
+                    Assert.That(EditorJsonUtility.ToJson(c), Is.EqualTo(json));
+                    Assert.That(GuidWrapper.SyncExt, Is.SameAs(sync));
+                    Assert.That(VRCFury.RunningFakeUpgrade, Is.EqualTo(fake));
+                    Assert.That(Resources.FindObjectsOfTypeAll(c.GetType()).Length, Is.EqualTo(objects));
+                }
+            } finally {
+                Object.DestroyImmediate(obj);
+            }
         }
 
         [Test]

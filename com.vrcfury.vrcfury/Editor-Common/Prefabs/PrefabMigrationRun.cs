@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using VF.Component;
 using VF.Inspector;
+using VF.Model;
 using VF.Upgradeable;
 using VF.Utils;
 using Object = UnityEngine.Object;
@@ -147,7 +148,7 @@ namespace VF.Prefabs {
             try {
                 var all = BulkUpgradeUtils.FindAll<VRCFuryComponent>().Where(c => c != null).ToList();
                 survey.broken.AddRange(all.Where(c => c.IsBroken()).Select(Where));
-                var targets = all.Where(c => !c.IsBroken() && !PrefabInstanceMode.IsUpToDate(c)).ToList();
+                var targets = all.Where(c => !(c is VRCFury) && !c.IsBroken() && !PrefabInstanceMode.IsUpToDate(c)).ToList();
                 var items = survey.items;
                 var blocked = survey.blocked;
                 var blockedGroups = new HashSet<object>();

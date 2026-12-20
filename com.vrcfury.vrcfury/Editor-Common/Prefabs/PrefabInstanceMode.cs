@@ -1,4 +1,3 @@
-using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -8,6 +7,7 @@ using VF.Inspector;
 using VF.Model;
 using VF.Upgradeable;
 using VF.Utils;
+using Object = UnityEngine.Object;
 
 namespace VF.Prefabs {
     /**
@@ -34,27 +34,36 @@ namespace VF.Prefabs {
          * A prefab opened for editing is that asset, though unity does not count its contents as part of a prefab.
          */
         public static bool ShouldSkipAutoUpgrade(VRCFuryComponent c) {
-            return Unlocked && (PrefabUtility.IsPartOfAnyPrefab(c) || PrefabStageUtility.GetPrefabStage(c.gameObject) != null);
+            return Unlocked && !(c is VRCFury)
+                && (PrefabUtility.IsPartOfAnyPrefab(c) || PrefabStageUtility.GetPrefabStage(c.gameObject) != null);
         }
 
         /**
-         * Upstream keys these migrations on a serialized flag and leaves the version number alone.
+         * Runs upstream's own upgrade on a copy and reports whether it changed anything, so a migration that upstream
+         * adds later is noticed without this class knowing about it. SyncExt is cleared so that the asset reference sync
+         * (renames, restoring an emptied reference from its id, dropping a reference of the wrong type) is not
+         * counted as a migration of the component.
          */
-        private static readonly string[] migrationFlags = { "offsetsInLocalUnits", "tagsUpgradedToChannels" };
-
         public static bool IsUpToDate(VRCFuryComponent c) {
-            if (migrationFlags.Any(flag => c.GetType().VFField(flag)?.GetValue(c) is false)) return false;
-            var upToDate = true;
-            UnitySerializationUtils.Iterate(c, visit => {
-                if (!visit.outgoingLink
-                    && visit.value is IUpgradeable u
-                    && u.Version >= 0
-                    && u.Version < u.GetLatestVersion()) {
-                    upToDate = false;
-                }
-                return UnitySerializationUtils.IterateResult.Continue;
-            });
-            return upToDate;
+            var wasSyncExt = GuidWrapper.SyncExt;
+            var wasRunningFakeUpgrade = VRCFury.RunningFakeUpgrade;
+            var holder = EditorUtility.CreateGameObjectWithHideFlags("", HideFlags.HideAndDontSave);
+            try {
+                holder.SetActive(false);
+                var copy = (VRCFuryComponent)holder.AddComponent(c.GetType());
+                UnitySerializationUtils.CloneSerializable(c, copy);
+                holder.transform.SetPositionAndRotation(c.transform.position, c.transform.rotation);
+                holder.transform.localScale = c.transform.lossyScale;
+                GuidWrapper.SyncExt = null;
+                VRCFury.RunningFakeUpgrade = true;
+                return !IUpgradeableUtility.UpgradeRecursive(copy);
+            } catch {
+                return false;
+            } finally {
+                GuidWrapper.SyncExt = wasSyncExt;
+                VRCFury.RunningFakeUpgrade = wasRunningFakeUpgrade;
+                Object.DestroyImmediate(holder);
+            }
         }
 
         /**
