@@ -283,6 +283,50 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AnObjectThatIsNeverSavedDoesNotCauseAFalseMismatch(string version) {
+            using (var work = Prepare(version)) {
+                var main = SceneManager.GetSceneByPath(work.mainPath);
+                var loose = main.GetRootGameObjects().First(go => go.name == "Loose").GetComponent<VRCFuryHapticSocket>();
+                if (PrefabInstanceMode.IsUpToDate(loose)) Assert.Ignore("the loose socket is already up to date");
+                var hidden = new GameObject("Never Saved") { hideFlags = HideFlags.HideAndDontSave };
+                try {
+                    SceneManager.MoveGameObjectToScene(hidden, main);
+                    var target = new GameObject("Saved After It");
+                    SceneManager.MoveGameObjectToScene(target, main);
+                    loose.activeActions.actions.Add(new VF.Model.StateAction.ObjectToggleAction { obj = target });
+                    EditorUtility.SetDirty(loose);
+                    EditorSceneManager.SaveScene(main);
+
+                    var outcome = PrefabMigration.MigrateProject();
+
+                    Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                    Assert.That(outcome.mismatched, Is.Empty);
+                } finally {
+                    if (hidden != null) Object.DestroyImmediate(hidden);
+                }
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                var reloaded = SceneManager.GetSceneByPath(work.mainPath).GetRootGameObjects()
+                    .First(go => go.name == "Loose").GetComponent<VRCFuryHapticSocket>();
+                var action = reloaded.activeActions.actions.OfType<VF.Model.StateAction.ObjectToggleAction>().LastOrDefault();
+                Assert.That(action?.obj, Is.Not.Null.And.Property("name").EqualTo("Saved After It"));
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AMalformedListOfCopiesIsNotPutBackAndDoesNotThrow(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var interrupted = Fixtures.Hashes(work.dir);
+                File.WriteAllText(PrefabMigrationTemporaryCopy.Dir + "/ready", "garbage\n");
+
+                Assert.DoesNotThrow(() => PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true));
+
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.True);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
         public void AFailureWhileSurveyingSaysNothingWasRewritten(string version) {
             using (var work = Prepare(version)) {
                 var setup = EditorSceneManager.GetSceneManagerSetup();

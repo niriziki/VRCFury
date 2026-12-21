@@ -164,6 +164,7 @@ namespace VF.Prefabs {
             var before = EditorSceneManager.GetSceneManagerSetup();
 
             var executing = false;
+            PrefabMigrationRun.Outcome executed = null;
             try {
                 return WithProjectScenesOpen("progress.title", () => {
                     using (var survey = PrefabMigrationRun.Plan()) {
@@ -181,12 +182,16 @@ namespace VF.Prefabs {
                         }
                         if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
                         executing = true;
-                        return PrefabMigrationRun.Execute(survey, before, probe);
+                        return executed = PrefabMigrationRun.Execute(survey, before, probe);
                     }
                 });
             } catch (Exception e) when (!executing) {
                 Debug.LogException(e);
                 return new PrefabMigrationRun.Outcome { refused = SpsLocalization.Get("prefabMigration.result.notStarted"), error = e };
+            } catch (Exception e) when (executed != null) {
+                // Cleaning up after the run must not keep the user from hearing whether it completed or was put back.
+                Debug.LogException(e);
+                return executed;
             }
         }
 

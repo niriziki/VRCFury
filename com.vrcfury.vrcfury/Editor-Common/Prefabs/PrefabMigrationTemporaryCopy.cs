@@ -111,6 +111,7 @@ namespace VF.Prefabs {
                 }
 
                 var copied = new List<string>();
+                var importFailed = false;
                 try {
                     foreach (var entry in entries) {
                         File.Copy(entry.copy, FileUtil.GetPhysicalPath(entry.assetPath), true);
@@ -122,12 +123,19 @@ namespace VF.Prefabs {
                      * not seen change yet, so all of them are handed over in one batch. Files already copied when one
                      * fails are handed over too, or memory would keep migrated objects over the files put back.
                      */
-                    VRCFuryAssetDatabase.WithAssetEditing(() => {
-                        foreach (var assetPath in copied) {
-                            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-                        }
-                    });
+                    try {
+                        VRCFuryAssetDatabase.WithAssetEditing(() => {
+                            foreach (var assetPath in copied) {
+                                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                            }
+                        });
+                    } catch (Exception e) {
+                        // Thrown from here, it would hide why the copying failed.
+                        Debug.LogException(e);
+                        importFailed = true;
+                    }
                 }
+                if (importFailed) return false;
 
                 TryDiscard();
                 return true;
@@ -177,7 +185,7 @@ namespace VF.Prefabs {
         internal static void RecoverInterrupted(Func<IReadOnlyList<string>, bool> confirm) {
             if (!Directory.Exists(Dir)) return;
             if (!Pending) {
-                Discard();
+                TryDiscard();
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
@@ -201,9 +209,16 @@ namespace VF.Prefabs {
                 }
                 return;
             }
-            if (!confirm(HeldAssetPaths())) return;
+            List<string> held = null;
+            try {
+                held = HeldAssetPaths();
+            } catch (Exception e) {
+                // A list that cannot be read is reported like a copy that cannot be put back, and is kept as it is.
+                Debug.LogException(e);
+            }
+            if (held != null && !confirm(held)) return;
 
-            var restored = Restore(null);
+            var restored = held != null && Restore(null);
             var message = restored
                 ? SpsLocalization.Get("prefabMigration.recovered")
                 : SpsLocalization.Get("prefabMigration.restoreFailed", Path.GetFullPath(Dir));

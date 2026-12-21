@@ -218,9 +218,8 @@ namespace VF.Prefabs {
         }
 
         /**
-         * Read back from its file, a scene holds other objects than before, so an object in a scene is told by where
-         * it sits: the sibling index of its GameObject and of each parent, and for a component its index among the
-         * components of its type.
+         * An object of a scene that was never saved has no id, so it is told by where it sits: the sibling index of its
+         * GameObject and of each parent, and for a component its index among the components of its type.
          */
         private static string Position(Object o) {
             var go = o as GameObject ?? (o as UnityEngine.Component)?.gameObject;
@@ -494,6 +493,9 @@ namespace VF.Prefabs {
             if (EditorUtility.IsPersistent(o) && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(o, out var guid, out long fileId)) {
                 return guid + ":" + fileId + type;
             }
+            // The id of an object of a saved scene stays the same when the scene is read back from its file.
+            var id = GlobalObjectId.GetGlobalObjectIdSlow(o);
+            if (id.targetObjectId != 0) return id + type;
             return (Position(o) ?? o.name) + type;
         }
 
