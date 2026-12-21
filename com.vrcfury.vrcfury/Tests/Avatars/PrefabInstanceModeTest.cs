@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
@@ -160,6 +162,65 @@ namespace VF.Tests {
                 Object.DestroyImmediate(obj);
                 AssetDatabase.DeleteAsset(path);
             }
+        }
+
+        [Test]
+        public void EveryMessageExistsInBothLanguages() {
+            var folder = AssetDatabase.FindAssets("ja-JP")
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .First(p => p.EndsWith("Prefabs/Localization/ja-JP.json"));
+            HashSet<string> Read(string language) =>
+                new HashSet<string>(
+                    System.Text.RegularExpressions.Regex.Matches(
+                        File.ReadAllText(folder.Replace("ja-JP", language)), "^\\s*\"([^\"]+)\":", System.Text.RegularExpressions.RegexOptions.Multiline)
+                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value));
+            var ja = Read("ja-JP");
+            var en = Read("en-US");
+
+            Assert.That(ja, Is.EquivalentTo(en));
+            var required = new[] {
+                "title", "ok", "cancel", "notice", "notice.button",
+                "run.confirm", "run.ok", "preview", "preview.blocked", "preview.ok",
+                "result.upToDate", "result.unsavedScene", "result.playMode", "result.prefabStage", "result.readOnlyFiles",
+                "result.aborted", "result.done", "result.blocked", "result.skipped", "result.broken", "result.rolledBack",
+                "log.aborted", "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
+                "log.pending", "log.pendingFiles",
+                "blocked.componentCount", "blocked.managedReference", "blocked.failed",
+                "recovered", "restoreFailed", "recover.confirm", "recover.ok", "recover.later", "recover.unsaved",
+                "actionsLocked"
+            };
+            Assert.That(required.Select(k => "prefabMigration." + k).Where(k => !ja.Contains(k)), Is.Empty);
+            Assert.That(ja.Contains("prefabMigration.recover.dirtyScenes"), Is.False);
+            Assert.That(en.Contains("prefabMigration.recover.dirtyScenes"), Is.False);
+        }
+
+        [Test]
+        public void AllBlockedIsNotCalledUpToDate() {
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            try {
+                var outcome = new PrefabMigrationRun.Outcome { completed = true };
+                outcome.blocked.Add("A.prefab/Socket");
+                outcome.skipped.Add("Packages/p/Socket");
+                outcome.broken.Add("B.prefab/Broken");
+
+                var message = PrefabMigration.Message(outcome);
+
+                Assert.That(message, Does.StartWith(SpsLocalization.Get("prefabMigration.result.aborted", 1)));
+                Assert.That(message, Does.Contain(SpsLocalization.Get("prefabMigration.result.skipped", 1)));
+                Assert.That(message, Does.Contain(SpsLocalization.Get("prefabMigration.result.broken", 1)));
+            } finally {
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        [Test]
+        public void ACancelledRunHasNothingToShow() {
+            Assert.That(PrefabMigration.Message(new PrefabMigrationRun.Outcome { refused = "" }), Is.Null.Or.Empty);
+        }
+
+        [Test]
+        public void ASceneUnderAssetsIsWritable() {
+            Assert.That(PrefabMigration.IsWritableScene("Assets/x.unity"), Is.True);
         }
 
         [Test]

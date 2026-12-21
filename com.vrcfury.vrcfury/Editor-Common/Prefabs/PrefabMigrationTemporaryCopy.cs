@@ -133,7 +133,7 @@ namespace VF.Prefabs {
                 || PrefabStageUtility.GetCurrentPrefabStage() != null
                 || HeldAssetPaths().Where(p => !p.EndsWith(".unity"))
                     .Any(p => AssetDatabase.LoadAllAssetsAtPath(p).Any(EditorUtility.IsDirty))) {
-                var dirty = SpsLocalization.Get("prefabMigration.recover.dirtyScenes");
+                var dirty = SpsLocalization.Get("prefabMigration.recover.unsaved");
                 Debug.LogWarning(dirty);
                 if (!Application.isBatchMode) {
                     DialogUtils.DisplayDialog(

@@ -61,6 +61,10 @@ namespace VF.Prefabs {
                 );
                 return;
             }
+            if (PrefabMigrationTemporaryCopy.Pending) {
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(PrefabMigrationTemporaryCopy.ConfirmInEditor);
+                return;
+            }
             var ok = DialogUtils.DisplayDialog(
                 SpsLocalization.Get("prefabMigration.title"),
                 SpsLocalization.Get("prefabMigration.run.confirm"),
@@ -69,14 +73,26 @@ namespace VF.Prefabs {
             );
             if (!ok) return;
 
-            if (PrefabMigrationTemporaryCopy.Pending) {
-                PrefabMigrationTemporaryCopy.RecoverInterrupted(PrefabMigrationTemporaryCopy.ConfirmInEditor);
-                return;
-            }
+            var message = Message(MigrateProject(ConfirmPreview));
+            if (string.IsNullOrEmpty(message)) return;
             DialogUtils.DisplayDialog(
                 SpsLocalization.Get("prefabMigration.title"),
-                Message(MigrateProject()),
+                message,
                 SpsLocalization.Get("prefabMigration.ok")
+            );
+        }
+
+        private static bool ConfirmPreview(PrefabMigrationRun.Survey survey) {
+            if (survey.items.Count == 0) return true;
+            if (survey.blocked.Count > 0) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
+                               + "\n" + string.Join("\n", survey.blocked));
+            }
+            return DialogUtils.DisplayDialog(
+                SpsLocalization.Get("prefabMigration.title"),
+                PreviewText(survey),
+                SpsLocalization.Get("prefabMigration.preview.ok"),
+                SpsLocalization.Get("prefabMigration.cancel")
             );
         }
 
@@ -88,6 +104,7 @@ namespace VF.Prefabs {
             var container = new VisualElement();
             if (!PrefabInstanceMode.ShouldSkipAutoUpgrade(c)) return container;
             if (PrefabInstanceMode.IsUpToDate(c)) return container;
+            if (PrefabUtility.IsPartOfPrefabAsset(c) && PrefabUtility.IsPartOfImmutablePrefab(c)) return container;
 
             container.Add(VRCFuryEditorUtils.Info(SpsLocalization.Get("prefabMigration.notice")));
             container.Add(new Button(Run) { text = SpsLocalization.Get("prefabMigration.notice.button") });
@@ -173,8 +190,19 @@ namespace VF.Prefabs {
             return projectScenes.Distinct().Where(p => !loaded.Contains(p) && writable(p)).ToList();
         }
 
+        internal static string PreviewText(PrefabMigrationRun.Survey survey) {
+            var files = survey.Files();
+            var text = SpsLocalization.Get(
+                "prefabMigration.preview",
+                files.Count(f => f.EndsWith(".prefab")),
+                files.Count(f => f.EndsWith(".unity")),
+                survey.items.Count);
+            if (survey.leftOut > 0) text += "\n\n" + SpsLocalization.Get("prefabMigration.preview.blocked", survey.leftOut);
+            return text;
+        }
+
         internal static string Message(PrefabMigrationRun.Outcome outcome) {
-            if (outcome.refused != null) return outcome.refused;
+            if (outcome.refused != null) return outcome.refused.Length == 0 ? null : outcome.refused;
             if (!outcome.completed) {
                 return outcome.restored
                     ? SpsLocalization.Get("prefabMigration.result.rolledBack")
@@ -186,7 +214,8 @@ namespace VF.Prefabs {
             if (outcome.written == 0 && outcome.blocked.Count > 0) {
                 Debug.LogError(SpsLocalization.Get("prefabMigration.log.aborted")
                                + "\n" + string.Join("\n", outcome.blocked));
-                return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count);
+                return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count)
+                       + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
             }
 
             var done = SpsLocalization.Get("prefabMigration.result.done", outcome.written);
@@ -195,12 +224,13 @@ namespace VF.Prefabs {
                                + "\n" + string.Join("\n", outcome.blocked));
                 done += "\n\n" + SpsLocalization.Get("prefabMigration.result.blocked", outcome.leftOut);
             }
-            if (outcome.skipped.Count > 0) {
-                Debug.LogWarning(SpsLocalization.Get("prefabMigration.log.skipped")
-                                 + "\n" + string.Join("\n", outcome.skipped));
-                done += "\n\n" + SpsLocalization.Get("prefabMigration.result.skipped", outcome.skipped.Count);
-            }
-            return done + BrokenNote(outcome.broken);
+            return done + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
+        }
+
+        private static string SkippedNote(List<string> skipped) {
+            if (skipped.Count == 0) return "";
+            Debug.LogWarning(SpsLocalization.Get("prefabMigration.log.skipped") + "\n" + string.Join("\n", skipped));
+            return "\n\n" + SpsLocalization.Get("prefabMigration.result.skipped", skipped.Count);
         }
 
         internal static void Progress(float fraction, string key, params object[] args) {

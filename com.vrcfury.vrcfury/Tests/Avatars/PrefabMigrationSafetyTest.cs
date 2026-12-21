@@ -242,6 +242,7 @@ namespace VF.Tests {
                     Assert.DoesNotThrow(() => outcome = PrefabMigration.MigrateProject());
 
                     Assert.That(outcome.completed, Is.False);
+                    Assert.That(outcome.restored, Is.True);
                     Assert.That(outcome.error, Is.Not.Null);
                     Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
                     Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
@@ -296,6 +297,31 @@ namespace VF.Tests {
                         }
                     }
                 }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ThePreviewCountsWhatWillBeRewritten(string version) {
+            using (var work = Prepare(version)) {
+                string text = null;
+                var prefabs = 0;
+                var scenes = 0;
+                var components = 0;
+
+                var outcome = PrefabMigration.MigrateProject(confirm: survey => {
+                    var files = survey.Files();
+                    prefabs = files.Count(p => p.EndsWith(".prefab"));
+                    scenes = files.Count(p => p.EndsWith(".unity"));
+                    components = survey.items.Count;
+                    text = PrefabMigration.PreviewText(survey);
+                    return false;
+                });
+
+                Assert.That(components, Is.GreaterThan(0));
+                Assert.That(text, Does.StartWith(SpsLocalization.Get("prefabMigration.preview", prefabs, scenes, components)));
+                Assert.That(outcome.refused, Is.EqualTo(""));
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
             }
         }
 
