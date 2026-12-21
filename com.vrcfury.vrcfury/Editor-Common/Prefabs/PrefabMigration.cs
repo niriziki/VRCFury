@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -51,6 +52,15 @@ namespace VF.Prefabs {
 
         [MenuItem(runMenu, priority = 1331)]
         public static void Run() {
+            var reason = CannotRunReason();
+            if (reason != null) {
+                DialogUtils.DisplayDialog(
+                    SpsLocalization.Get("prefabMigration.title"),
+                    reason,
+                    SpsLocalization.Get("prefabMigration.ok")
+                );
+                return;
+            }
             var ok = DialogUtils.DisplayDialog(
                 SpsLocalization.Get("prefabMigration.title"),
                 SpsLocalization.Get("prefabMigration.run.confirm"),
@@ -93,31 +103,28 @@ namespace VF.Prefabs {
             Func<PrefabMigrationRun.Survey, bool> confirm = null,
             Action<PrefabMigrationRun.Stage> probe = null
         ) {
+            var reason = CannotRunReason();
+            if (reason != null) return new PrefabMigrationRun.Outcome { refused = reason };
             if (PrefabMigrationTemporaryCopy.Pending) {
                 return new PrefabMigrationRun.Outcome {
                     refused = SpsLocalization.Get("prefabMigration.log.pending", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir))
                 };
-            }
-            var openScenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
-            if (openScenes.Any(s => string.IsNullOrEmpty(s.path))) {
-                return new PrefabMigrationRun.Outcome { refused = SpsLocalization.Get("prefabMigration.result.unsavedScene") };
             }
 
             EditorSceneManager.SaveOpenScenes();
             AssetDatabase.SaveAssets();
             var before = EditorSceneManager.GetSceneManagerSetup();
 
-            var alreadyOpen = new HashSet<string>(openScenes.Where(s => s.isLoaded).Select(s => s.path));
+            var openScenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
             var listed = new HashSet<string>(openScenes.Select(s => s.path));
             var unload = new List<Scene>();
             var remove = new List<Scene>();
             try {
-                var toOpen = AssetDatabase.FindAssets("t:SceneAsset")
-                    .Select(AssetDatabase.GUIDToAssetPath)
-                    .Where(p => p.StartsWith("Assets/"))
-                    .Distinct()
-                    .Where(p => !alreadyOpen.Contains(p))
-                    .ToList();
+                var toOpen = ScenesToOpen(
+                    AssetDatabase.FindAssets("t:SceneAsset").Select(AssetDatabase.GUIDToAssetPath),
+                    openScenes.Where(s => s.isLoaded).Select(s => s.path),
+                    IsWritableScene
+                );
                 for (var i = 0; i < toOpen.Count; i++) {
                     Progress(i / (float)toOpen.Count * 0.3f, "progress.openingScenes", toOpen[i]);
                     var scene = EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive);
@@ -126,6 +133,14 @@ namespace VF.Prefabs {
 
                 Progress(0.3f, "progress.scanning");
                 using (var survey = PrefabMigrationRun.Plan()) {
+                    var readOnly = survey.Files()
+                        .Where(p => File.GetAttributes(FileUtil.GetPhysicalPath(p)).HasFlag(FileAttributes.ReadOnly))
+                        .ToList();
+                    if (readOnly.Count > 0) {
+                        var refused = SpsLocalization.Get("prefabMigration.result.readOnlyFiles", readOnly.Count);
+                        Debug.LogError(refused + "\n" + string.Join("\n", readOnly));
+                        return new PrefabMigrationRun.Outcome { refused = refused };
+                    }
                     if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
                     return PrefabMigrationRun.Execute(survey, before, probe);
                 }
@@ -136,6 +151,26 @@ namespace VF.Prefabs {
                 EditorUtility.UnloadUnusedAssetsImmediate();
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        internal static string CannotRunReason() {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return SpsLocalization.Get("prefabMigration.result.playMode");
+            if (PrefabStageUtility.GetCurrentPrefabStage() != null) return SpsLocalization.Get("prefabMigration.result.prefabStage");
+            if (Enumerable.Range(0, SceneManager.sceneCount).Any(i => string.IsNullOrEmpty(SceneManager.GetSceneAt(i).path))) {
+                return SpsLocalization.Get("prefabMigration.result.unsavedScene");
+            }
+            return null;
+        }
+
+        internal static bool IsWritableScene(string path) {
+            if (path.StartsWith("Assets/")) return true;
+            var source = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path)?.source;
+            return source == PackageSource.Embedded || source == PackageSource.Local;
+        }
+
+        internal static List<string> ScenesToOpen(IEnumerable<string> projectScenes, IEnumerable<string> loadedScenes, Func<string, bool> writable) {
+            var loaded = new HashSet<string>(loadedScenes);
+            return projectScenes.Distinct().Where(p => !loaded.Contains(p) && writable(p)).ToList();
         }
 
         internal static string Message(PrefabMigrationRun.Outcome outcome) {

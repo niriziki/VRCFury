@@ -68,19 +68,16 @@ namespace VF.Prefabs {
                     File.Copy(Path.Combine(FilesDir, assetPath), FileUtil.GetPhysicalPath(assetPath), true);
                 }
                 /*
-                 * A prefab asset imported before its sources is rebuilt from what they hold in memory, which is
-                 * still the migrated state when the run failed before saving. Importing a source also re-imports
-                 * what depends on it, and unity refuses that for a file it has not seen change yet, so all of them
-                 * are handed over in one batch.
+                 * Importing a source also re-imports what depends on it, and unity refuses that for a file it has not
+                 * seen change yet, so all of them are handed over in one batch.
                  */
-                var held = new HashSet<string>(assetPaths);
                 VRCFuryAssetDatabase.WithAssetEditing(() => {
-                    foreach (var assetPath in assetPaths.OrderBy(p => AssetDatabase.GetDependencies(p, true).Count(held.Contains))) {
+                    foreach (var assetPath in assetPaths) {
                         AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
                     }
                 });
 
-                Discard();
+                TryDiscard();
                 return true;
             } catch (Exception e) {
                 Debug.LogException(e);
@@ -96,8 +93,19 @@ namespace VF.Prefabs {
             }
         }
 
+        /** Once the folder is only partly deleted, the copy can no longer be put back, so it must stop counting as one. */
         public static void Discard() {
+            if (File.Exists(ReadyFile)) File.Delete(ReadyFile);
             if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
+        }
+
+        /** For when the files are already where they belong, and a folder left behind changes nothing about that. */
+        public static void TryDiscard() {
+            try {
+                Discard();
+            } catch (Exception e) {
+                Debug.LogException(e);
+            }
         }
 
         internal static bool ConfirmInEditor(IReadOnlyList<string> files) {

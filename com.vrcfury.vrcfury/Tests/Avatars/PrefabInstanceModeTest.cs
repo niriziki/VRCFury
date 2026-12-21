@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using VF.Component;
 using VF.Model;
@@ -143,6 +144,32 @@ namespace VF.Tests {
                 Object.DestroyImmediate(obj);
                 AssetDatabase.DeleteAsset(path);
             }
+        }
+
+        [Test]
+        public void AnOpenPrefabStageIsAReasonNotToRun() {
+            var path = "Assets/PrefabInstanceModeTest-" + Guid.NewGuid().ToString("N") + ".prefab";
+            var obj = new GameObject("Socket");
+            try {
+                PrefabUtility.SaveAsPrefabAsset(obj, path);
+                Assert.That(PrefabStageUtility.OpenPrefab(path), Is.Not.Null, "Prefab Mode did not open");
+
+                Assert.That(PrefabMigration.CannotRunReason(), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.prefabStage")));
+            } finally {
+                StageUtility.GoToMainStage();
+                Object.DestroyImmediate(obj);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
+        public void OnlyWritableScenesThatAreNotLoadedGetOpened() {
+            var opened = PrefabMigration.ScenesToOpen(
+                new[] { "Assets/A.unity", "Assets/B.unity", "Packages/C/C.unity" },
+                new[] { "Assets/A.unity" },
+                path => path != "Packages/C/C.unity");
+
+            Assert.That(opened, Is.EqualTo(new[] { "Assets/B.unity" }));
         }
     }
 }

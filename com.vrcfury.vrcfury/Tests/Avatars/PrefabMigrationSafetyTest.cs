@@ -171,7 +171,131 @@ namespace VF.Tests {
                 Assert.That(variantWritten, Is.True, "the migration did not write the prefab variant");
                 Assert.That(outcome.mismatched, Is.Not.Empty, outcome.error?.ToString());
                 Assert.That(outcome.completed, Is.False);
+                Assert.That(outcome.restored, Is.True);
                 Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AVersionThatDidNotReachTheFileIsCaughtAndUndone(string version) {
+            using (var work = Prepare(version)) {
+                var file = Path.Combine(work.dir, "A.prefab");
+                var migrated = AssetDatabase.LoadAllAssetsAtPath(work.dir + "/A.prefab").OfType<VRCFuryComponent>()
+                    .FirstOrDefault(c => !PrefabInstanceMode.IsUpToDate(c));
+                if (migrated == null) Assert.Ignore("nothing to migrate in A.prefab");
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(migrated, out _, out long fileId);
+                string rewritten = null;
+
+                PrefabMigrationRun.Outcome outcome = null;
+                var importErrors = ImportErrors(() => outcome = PrefabMigration.MigrateProject(probe: stage => {
+                    if (stage != PrefabMigrationRun.Stage.Saved) return;
+                    var line = new System.Text.RegularExpressions.Regex(@"(&" + fileId + @"\n.*\n(?:  .*\n)*?)  version: (\d+)\n");
+                    var text = File.ReadAllText(file);
+                    var match = line.Match(text);
+                    if (!match.Success) return;
+                    rewritten = "version " + match.Groups[2].Value + " of &" + fileId;
+                    File.WriteAllText(file, line.Replace(text, "${1}  version: " + (int.Parse(match.Groups[2].Value) - 1) + "\n", 1));
+                }));
+
+                Assert.That(rewritten, Is.Not.Null, "no version line for the migrated component in the saved file");
+                Assert.That(importErrors, Is.Empty, "imports refused while the files were put back");
+                Assert.That(outcome.mismatched, Is.Not.Empty, rewritten + "\n" + outcome.error);
+                Assert.That(outcome.completed, Is.False);
+                Assert.That(outcome.restored, Is.True);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ATemporaryCopyThatCannotBeDeletedDoesNotUndoACompletedRun(string version) {
+            using (var work = Prepare(version)) {
+                FileStream held = null;
+                try {
+                    PrefabMigrationRun.Outcome outcome = null;
+                    Assert.DoesNotThrow(() => outcome = PrefabMigration.MigrateProject(probe: stage => {
+                        if (stage != PrefabMigrationRun.Stage.Saved) return;
+                        var copy = Directory.GetFiles(PrefabMigrationTemporaryCopy.Dir + "/files", "*", SearchOption.AllDirectories).First();
+                        held = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.None);
+                    }));
+
+                    Assert.That(held, Is.Not.Null, "no file of the temporary copy was held open");
+                    Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                } finally {
+                    held?.Dispose();
+                    if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) Directory.Delete(PrefabMigrationTemporaryCopy.Dir, true);
+                }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALockedTemporaryCopyFolderDoesNotEscapeAsAnException(string version) {
+            using (var work = Prepare(version)) {
+                var locked = Path.Combine(PrefabMigrationTemporaryCopy.Dir, "locked");
+                Directory.CreateDirectory(PrefabMigrationTemporaryCopy.Dir);
+                File.WriteAllText(locked, "");
+                var held = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+                try {
+                    PrefabMigrationRun.Outcome outcome = null;
+                    Assert.DoesNotThrow(() => outcome = PrefabMigration.MigrateProject());
+
+                    Assert.That(outcome.completed, Is.False);
+                    Assert.That(outcome.error, Is.Not.Null);
+                    Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                } finally {
+                    held.Dispose();
+                    if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) Directory.Delete(PrefabMigrationTemporaryCopy.Dir, true);
+                }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ATemporaryCopyThatCannotBeDeletedDoesNotTurnAPutBackIntoAFailure(string version) {
+            using (var work = Prepare(version)) {
+                FileStream held = null;
+                try {
+                    PrefabMigrationRun.Outcome outcome = null;
+                    Assert.DoesNotThrow(() => outcome = PrefabMigration.MigrateProject(probe: stage => {
+                        if (stage != PrefabMigrationRun.Stage.Saved) return;
+                        var copy = Directory.GetFiles(PrefabMigrationTemporaryCopy.Dir + "/files", "*", SearchOption.AllDirectories).First();
+                        held = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        throw new System.Exception("failure injected at " + stage);
+                    }));
+
+                    Assert.That(held, Is.Not.Null, "no file of the temporary copy was held open");
+                    Assert.That(outcome.restored, Is.True, outcome.error?.ToString());
+                    Assert.That(outcome.completed, Is.False);
+                    Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                } finally {
+                    held?.Dispose();
+                    if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) Directory.Delete(PrefabMigrationTemporaryCopy.Dir, true);
+                }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AReadOnlyFileStopsTheRunBeforeAnythingIsWritten(string version) {
+            using (var work = Prepare(version)) {
+                work.lockedFile = Path.Combine(work.dir, "A Variant.prefab");
+                File.SetAttributes(work.lockedFile, FileAttributes.ReadOnly);
+                try {
+                    var outcome = PrefabMigration.MigrateProject();
+
+                    Assert.That(outcome.refused, Is.EqualTo(SpsLocalization.Get("prefabMigration.result.readOnlyFiles", 1)));
+                    Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                    Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+                } finally {
+                    // A copy of a read-only file is read-only too, and would keep the folder from being deleted.
+                    if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) {
+                        foreach (var copy in Directory.GetFiles(PrefabMigrationTemporaryCopy.Dir, "*", SearchOption.AllDirectories)) {
+                            File.SetAttributes(copy, FileAttributes.Normal);
+                        }
+                    }
+                }
             }
         }
 

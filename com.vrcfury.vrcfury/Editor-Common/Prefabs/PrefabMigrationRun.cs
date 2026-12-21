@@ -88,7 +88,7 @@ namespace VF.Prefabs {
             } catch (Exception e) {
                 Debug.LogException(e);
                 // A copy that refused to replace one left by an earlier run is not ours to remove.
-                if (!PrefabMigrationTemporaryCopy.Pending) PrefabMigrationTemporaryCopy.Discard();
+                if (!PrefabMigrationTemporaryCopy.Pending) PrefabMigrationTemporaryCopy.TryDiscard();
                 outcome.error = e;
                 outcome.restored = true;
                 return outcome;
@@ -128,7 +128,7 @@ namespace VF.Prefabs {
             outcome.mismatched.AddRange(mismatched.Concat(unsaved));
 
             if (outcome.error == null && outcome.mismatched.Count == 0) {
-                PrefabMigrationTemporaryCopy.Discard();
+                PrefabMigrationTemporaryCopy.TryDiscard();
                 outcome.completed = true;
                 return outcome;
             }
