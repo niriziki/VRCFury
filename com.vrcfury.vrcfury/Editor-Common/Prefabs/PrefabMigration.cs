@@ -27,16 +27,49 @@ namespace VF.Prefabs {
 
         [MenuItem(modeMenu, priority = 1330)]
         private static void ToggleMode() {
-            if (!PrefabInstanceMode.Unlocked) {
-                var ok = DialogUtils.DisplayDialog(
-                    SpsLocalization.Get("prefabMigration.title"),
-                    SpsLocalization.Get("prefabMigration.mode.confirm"),
-                    SpsLocalization.Get("prefabMigration.mode.enable"),
-                    SpsLocalization.Get("prefabMigration.cancel")
-                );
-                if (!ok) return;
+            if (PrefabInstanceMode.Unlocked) {
+                Disable();
+                return;
             }
-            PrefabInstanceMode.Unlocked = !PrefabInstanceMode.Unlocked;
+            var ok = DialogUtils.DisplayDialog(
+                SpsLocalization.Get("prefabMigration.title"),
+                SpsLocalization.Get("prefabMigration.mode.confirm"),
+                SpsLocalization.Get("prefabMigration.mode.enable"),
+                SpsLocalization.Get("prefabMigration.cancel")
+            );
+            if (ok) PrefabInstanceMode.Unlocked = true;
+        }
+
+        private static void Disable() {
+            var reason = CannotDisableReason();
+            if (reason != null) {
+                DialogUtils.DisplayDialog(
+                    SpsLocalization.Get("prefabMigration.title"),
+                    reason,
+                    SpsLocalization.Get("prefabMigration.ok")
+                );
+                return;
+            }
+            var ok = DialogUtils.DisplayDialog(
+                SpsLocalization.Get("prefabMigration.title"),
+                SpsLocalization.Get("prefabMigration.mode.disableConfirm"),
+                SpsLocalization.Get("prefabMigration.mode.disableOk"),
+                SpsLocalization.Get("prefabMigration.cancel")
+            );
+            if (!ok) return;
+
+            var left = TryDisable();
+            if (left == null) return;
+            var message = SpsLocalization.Get("prefabMigration.mode.disabled");
+            if (left.Count > 0) {
+                message = SpsLocalization.Get("prefabMigration.mode.disableRefused", left.Count);
+                Debug.LogWarning(message + "\n" + string.Join("\n", left));
+            }
+            DialogUtils.DisplayDialog(
+                SpsLocalization.Get("prefabMigration.title"),
+                message,
+                SpsLocalization.Get("prefabMigration.ok")
+            );
         }
 
         [MenuItem(modeMenu, true)]
@@ -84,10 +117,7 @@ namespace VF.Prefabs {
 
         private static bool ConfirmPreview(PrefabMigrationRun.Survey survey) {
             if (survey.items.Count == 0) return true;
-            if (survey.blocked.Count > 0) {
-                Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
-                               + "\n" + string.Join("\n", survey.blocked));
-            }
+            EditorUtility.ClearProgressBar();
             return DialogUtils.DisplayDialog(
                 SpsLocalization.Get("prefabMigration.title"),
                 PreviewText(survey),
@@ -111,11 +141,6 @@ namespace VF.Prefabs {
             return container;
         }
 
-        /**
-         * Every instance in the project has to be visible at once, since an override list can only be rebuilt while
-         * its component is loaded. Scenes shipped inside read-only packages are skipped: unity refuses to open them
-         * with a modal dialog, and nothing in them could be written anyway.
-         */
         internal static PrefabMigrationRun.Outcome MigrateProject(
             Func<PrefabMigrationRun.Survey, bool> confirm = null,
             Action<PrefabMigrationRun.Stage> probe = null
@@ -132,6 +157,40 @@ namespace VF.Prefabs {
             AssetDatabase.SaveAssets();
             var before = EditorSceneManager.GetSceneManagerSetup();
 
+            return WithProjectScenesOpen("progress.title", () => {
+                using (var survey = PrefabMigrationRun.Plan()) {
+                    var readOnly = survey.Files()
+                        .Where(p => File.GetAttributes(FileUtil.GetPhysicalPath(p)).HasFlag(FileAttributes.ReadOnly))
+                        .ToList();
+                    if (readOnly.Count > 0) {
+                        var refused = SpsLocalization.Get("prefabMigration.result.readOnlyFiles", readOnly.Count);
+                        Debug.LogError(refused + "\n" + string.Join("\n", readOnly));
+                        return new PrefabMigrationRun.Outcome { refused = refused };
+                    }
+                    if (survey.blocked.Count > 0) {
+                        Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
+                                       + "\n" + string.Join("\n", survey.blocked));
+                    }
+                    if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
+                    return PrefabMigrationRun.Execute(survey, before, probe);
+                }
+            });
+        }
+
+        /** Returns null, and leaves the setting on, when CannotDisableReason refuses. */
+        internal static List<string> TryDisable() {
+            if (CannotDisableReason() != null) return null;
+            var left = WithProjectScenesOpen("mode.progress.title", PrefabMigrationRun.InstanceOverrides);
+            if (left.Count == 0) PrefabInstanceMode.Unlocked = false;
+            return left;
+        }
+
+        /**
+         * Every instance in the project has to be visible at once, since an override list can only be read or rebuilt
+         * while its component is loaded. Scenes shipped inside read-only packages are skipped: unity refuses to open
+         * them with a modal dialog, and nothing in them could be written anyway.
+         */
+        private static T WithProjectScenesOpen<T>(string title, Func<T> body) {
             var openScenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
             var listed = new HashSet<string>(openScenes.Select(s => s.path));
             var unload = new List<Scene>();
@@ -143,24 +202,12 @@ namespace VF.Prefabs {
                     IsWritableScene
                 );
                 for (var i = 0; i < toOpen.Count; i++) {
-                    Progress(i / (float)toOpen.Count * 0.3f, "progress.openingScenes", toOpen[i]);
+                    Progress(title, i / (float)toOpen.Count * 0.3f, "progress.openingScenes", toOpen[i]);
                     var scene = EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive);
                     (listed.Contains(toOpen[i]) ? unload : remove).Add(scene);
                 }
-
-                Progress(0.3f, "progress.scanning");
-                using (var survey = PrefabMigrationRun.Plan()) {
-                    var readOnly = survey.Files()
-                        .Where(p => File.GetAttributes(FileUtil.GetPhysicalPath(p)).HasFlag(FileAttributes.ReadOnly))
-                        .ToList();
-                    if (readOnly.Count > 0) {
-                        var refused = SpsLocalization.Get("prefabMigration.result.readOnlyFiles", readOnly.Count);
-                        Debug.LogError(refused + "\n" + string.Join("\n", readOnly));
-                        return new PrefabMigrationRun.Outcome { refused = refused };
-                    }
-                    if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
-                    return PrefabMigrationRun.Execute(survey, before, probe);
-                }
+                Progress(title, 0.3f, "progress.scanning");
+                return body();
             } finally {
                 // Putting the files back already restored the scenes as they were, which leaves these handles invalid.
                 foreach (var scene in unload.Where(s => s.IsValid())) EditorSceneManager.CloseScene(scene, false);
@@ -168,6 +215,22 @@ namespace VF.Prefabs {
                 EditorUtility.UnloadUnusedAssetsImmediate();
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        /**
+         * Upstream's automatic upgrade works from the files, so an override reverted in memory but not saved would
+         * still be lost, and files a migration left half-written could later be put back with old-format overrides.
+         */
+        internal static string CannotDisableReason() {
+            var reason = CannotRunReason();
+            if (reason != null) return reason;
+            if (PrefabMigrationTemporaryCopy.Pending) {
+                return SpsLocalization.Get("prefabMigration.log.pending", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir));
+            }
+            var unsaved = Enumerable.Range(0, SceneManager.sceneCount).Any(i => SceneManager.GetSceneAt(i).isLoaded && SceneManager.GetSceneAt(i).isDirty)
+                          || Resources.FindObjectsOfTypeAll<UnityEngine.Object>().Any(o => EditorUtility.IsDirty(o)
+                              && EditorUtility.IsPersistent(o) && AssetDatabase.GetAssetPath(o).EndsWith(".prefab"));
+            return unsaved ? SpsLocalization.Get("prefabMigration.mode.unsaved") : null;
         }
 
         internal static string CannotRunReason() {
@@ -212,16 +275,12 @@ namespace VF.Prefabs {
                 return SpsLocalization.Get("prefabMigration.result.upToDate") + BrokenNote(outcome.broken);
             }
             if (outcome.written == 0 && outcome.blocked.Count > 0) {
-                Debug.LogError(SpsLocalization.Get("prefabMigration.log.aborted")
-                               + "\n" + string.Join("\n", outcome.blocked));
                 return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count)
                        + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
             }
 
             var done = SpsLocalization.Get("prefabMigration.result.done", outcome.written);
             if (outcome.blocked.Count > 0) {
-                Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
-                               + "\n" + string.Join("\n", outcome.blocked));
                 done += "\n\n" + SpsLocalization.Get("prefabMigration.result.blocked", outcome.leftOut);
             }
             return done + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
@@ -234,8 +293,12 @@ namespace VF.Prefabs {
         }
 
         internal static void Progress(float fraction, string key, params object[] args) {
+            Progress("progress.title", fraction, key, args);
+        }
+
+        private static void Progress(string title, float fraction, string key, params object[] args) {
             EditorUtility.DisplayProgressBar(
-                SpsLocalization.Get("prefabMigration.progress.title"),
+                SpsLocalization.Get("prefabMigration." + title),
                 SpsLocalization.Get("prefabMigration." + key, args),
                 fraction
             );

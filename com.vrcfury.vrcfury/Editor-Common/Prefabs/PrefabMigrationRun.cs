@@ -228,6 +228,26 @@ namespace VF.Prefabs {
             }
         }
 
+        /**
+         * Upstream's automatic upgrade migrates a prefab asset on its own, which drops whatever its instances override.
+         * Instances inside a read-only package are left out: they cannot be reverted, and nothing the user does here
+         * changes them.
+         */
+        internal static List<string> InstanceOverrides() {
+            return BulkUpgradeUtils.FindAll<VRCFuryComponent>()
+                .Where(c => c != null && !(c is VRCFury)
+                            && PrefabUtility.IsPartOfPrefabInstance(c) && !PrefabUtility.IsPartOfImmutablePrefab(c))
+                .Where(c => {
+                    var source = GetSource(c);
+                    var root = PrefabUtility.GetOutermostPrefabInstanceRoot(c);
+                    if (source == null || root == null) return false;
+                    return (PrefabUtility.GetPropertyModifications(root) ?? new PropertyModification[0])
+                        .Any(m => m.target == source && !m.propertyPath.StartsWith("m_"));
+                })
+                .Select(Where)
+                .ToList();
+        }
+
         internal static void Write(Survey survey) {
             var plans = survey.items;
             var written = 0;

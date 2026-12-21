@@ -169,21 +169,25 @@ namespace VF.Tests {
             var folder = AssetDatabase.FindAssets("ja-JP")
                 .Select(AssetDatabase.GUIDToAssetPath)
                 .First(p => p.EndsWith("Prefabs/Localization/ja-JP.json"));
-            HashSet<string> Read(string language) =>
-                new HashSet<string>(
-                    System.Text.RegularExpressions.Regex.Matches(
+            HashSet<string> Read(string language) {
+                var keys = System.Text.RegularExpressions.Regex.Matches(
                         File.ReadAllText(folder.Replace("ja-JP", language)), "^\\s*\"([^\"]+)\":", System.Text.RegularExpressions.RegexOptions.Multiline)
-                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value));
+                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToList();
+                var distinct = new HashSet<string>(keys);
+                Assert.That(keys.Count, Is.EqualTo(distinct.Count), language + " has a key twice");
+                return distinct;
+            }
             var ja = Read("ja-JP");
             var en = Read("en-US");
 
             Assert.That(ja, Is.EquivalentTo(en));
             var required = new[] {
                 "title", "ok", "cancel", "notice", "notice.button",
+                "mode.disableConfirm", "mode.unsaved", "mode.progress.title", "mode.disableOk", "mode.disabled", "mode.disableRefused",
                 "run.confirm", "run.ok", "preview", "preview.blocked", "preview.ok",
                 "result.upToDate", "result.unsavedScene", "result.playMode", "result.prefabStage", "result.readOnlyFiles",
                 "result.aborted", "result.done", "result.blocked", "result.skipped", "result.broken", "result.rolledBack",
-                "log.aborted", "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
+                "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
                 "log.pending", "log.pendingFiles",
                 "blocked.componentCount", "blocked.managedReference", "blocked.failed",
                 "recovered", "restoreFailed", "recover.confirm", "recover.ok", "recover.later", "recover.unsaved",
@@ -192,6 +196,7 @@ namespace VF.Tests {
             Assert.That(required.Select(k => "prefabMigration." + k).Where(k => !ja.Contains(k)), Is.Empty);
             Assert.That(ja.Contains("prefabMigration.recover.dirtyScenes"), Is.False);
             Assert.That(en.Contains("prefabMigration.recover.dirtyScenes"), Is.False);
+            Assert.That(ja.Contains("prefabMigration.log.aborted"), Is.False);
         }
 
         [Test]
