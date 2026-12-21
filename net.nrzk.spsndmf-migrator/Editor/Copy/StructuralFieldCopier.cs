@@ -48,7 +48,7 @@ namespace Nrzk.SpsMigrator.Copy {
             }
         }
 
-        private static FieldInfo FindField(Type t, string name) {
+        internal static FieldInfo FindField(Type t, string name) {
             for (var cur = t; cur != null && cur != typeof(object); cur = cur.BaseType) {
                 var f = cur.GetField(name, FieldFlags | BindingFlags.DeclaredOnly);
                 if (f != null) return f;
@@ -56,7 +56,7 @@ namespace Nrzk.SpsMigrator.Copy {
             return null;
         }
 
-        private static bool ShouldCopy(FieldInfo f) {
+        internal static bool ShouldCopy(FieldInfo f) {
             if (f.IsStatic) return false;
             if (Attribute.IsDefined(f, typeof(NonSerializedAttribute))) return false;
             if (f.IsPublic) return true;
