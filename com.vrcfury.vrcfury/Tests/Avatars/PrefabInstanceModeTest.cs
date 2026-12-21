@@ -149,6 +149,57 @@ namespace VF.Tests {
         }
 
         [Test]
+        public void DescribeTellsApartTwoObjectsOfTheSameName() {
+            var objects = new[] { new GameObject("Same"), new GameObject("Same"), new GameObject("A"), new GameObject("B") };
+            try {
+                var a = objects[2].AddComponent<VRCFuryHapticSocket>();
+                var b = objects[3].AddComponent<VRCFuryHapticSocket>();
+                a.activeActions.actions.Add(new ObjectToggleAction { obj = objects[0] });
+                b.activeActions.actions.Add(new ObjectToggleAction { obj = objects[1] });
+
+                Assert.That(PrefabMigrationRun.Describe(a), Is.Not.EqualTo(PrefabMigrationRun.Describe(b)));
+
+                ((ObjectToggleAction)b.activeActions.actions[0]).obj = objects[0];
+                Assert.That(PrefabMigrationRun.Describe(a), Is.EqualTo(PrefabMigrationRun.Describe(b)));
+            } finally {
+                foreach (var o in objects) Object.DestroyImmediate(o);
+            }
+        }
+
+        /** The setting is only safe because upstream's own upgrade leaves a prefab asset alone while it is on. */
+        [Test]
+        public void UpstreamsUpgradeLeavesAPrefabAssetAloneWhileTheSettingIsOn() {
+            var path = "Assets/PrefabInstanceModeTest-" + Guid.NewGuid().ToString("N") + ".prefab";
+            var obj = new GameObject("Socket");
+            var wasUnlocked = PrefabMigrationFixtureTest.SetUnlocked(true);
+            try {
+                ((IUpgradeable)obj.AddComponent<VRCFuryHapticSocket>()).Version = 1;
+                PrefabUtility.SaveAsPrefabAsset(obj, path);
+                VRCFuryHapticSocket Asset() => AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<VRCFuryHapticSocket>();
+                Assert.That(PrefabInstanceMode.IsUpToDate(Asset()), Is.False, "the prefab asset was saved up to date");
+
+                Asset().Upgrade();
+                Assert.That(PrefabInstanceMode.IsUpToDate(Asset()), Is.False, "the prefab asset");
+
+                var stage = PrefabStageUtility.OpenPrefab(path);
+                Assert.That(stage, Is.Not.Null, "Prefab Mode did not open");
+                var contents = stage.prefabContentsRoot.GetComponent<VRCFuryHapticSocket>();
+                contents.Upgrade();
+                Assert.That(PrefabInstanceMode.IsUpToDate(contents), Is.False, "the prefab asset opened in Prefab Mode");
+                StageUtility.GoToMainStage();
+
+                PrefabMigrationFixtureTest.SetUnlocked(false);
+                Asset().Upgrade();
+                Assert.That(PrefabInstanceMode.IsUpToDate(Asset()), Is.True, "with the setting off");
+            } finally {
+                StageUtility.GoToMainStage();
+                PrefabMigrationFixtureTest.SetUnlocked(wasUnlocked);
+                Object.DestroyImmediate(obj);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
         public void AnOpenPrefabStageIsAReasonNotToRun() {
             var path = "Assets/PrefabInstanceModeTest-" + Guid.NewGuid().ToString("N") + ".prefab";
             var obj = new GameObject("Socket");
@@ -187,9 +238,10 @@ namespace VF.Tests {
                 "run.confirm", "run.ok", "preview", "preview.blocked", "preview.ok",
                 "result.upToDate", "result.unsavedScene", "result.playMode", "result.prefabStage", "result.readOnlyFiles",
                 "result.aborted", "result.done", "result.blocked", "result.skipped", "result.broken", "result.rolledBack",
+                "result.saveFailed", "result.notStarted", "mode.pending", "progress.verifying",
                 "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
                 "log.pending", "log.pendingFiles",
-                "blocked.componentCount", "blocked.managedReference", "blocked.failed",
+                "blocked.componentCount", "blocked.managedReference", "blocked.failed", "blocked.broken",
                 "recovered", "restoreFailed", "recover.confirm", "recover.ok", "recover.later", "recover.unsaved",
                 "actionsLocked"
             };

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using nadena.dev.ndmf.preview;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
@@ -137,7 +138,8 @@ namespace VF.Prefabs {
             if (PrefabUtility.IsPartOfPrefabAsset(c) && PrefabUtility.IsPartOfImmutablePrefab(c)) return container;
 
             container.Add(VRCFuryEditorUtils.Info(SpsLocalization.Get("prefabMigration.notice")));
-            container.Add(new Button(Run) { text = SpsLocalization.Get("prefabMigration.notice.button") });
+            // A put-back closes and reopens every scene, which must not happen inside this button's own click.
+            container.Add(new Button(() => EditorApplication.delayCall += Run) { text = SpsLocalization.Get("prefabMigration.notice.button") });
             return container;
         }
 
@@ -153,28 +155,50 @@ namespace VF.Prefabs {
                 };
             }
 
+            // What SaveOpenScenes returns cannot be used: NDMF refuses to save its own scene.
             EditorSceneManager.SaveOpenScenes();
             AssetDatabase.SaveAssets();
+            if (HasUnsavedWork()) {
+                return new PrefabMigrationRun.Outcome { refused = SpsLocalization.Get("prefabMigration.result.saveFailed") };
+            }
             var before = EditorSceneManager.GetSceneManagerSetup();
 
-            return WithProjectScenesOpen("progress.title", () => {
-                using (var survey = PrefabMigrationRun.Plan()) {
-                    var readOnly = survey.Files()
-                        .Where(p => File.GetAttributes(FileUtil.GetPhysicalPath(p)).HasFlag(FileAttributes.ReadOnly))
-                        .ToList();
-                    if (readOnly.Count > 0) {
-                        var refused = SpsLocalization.Get("prefabMigration.result.readOnlyFiles", readOnly.Count);
-                        Debug.LogError(refused + "\n" + string.Join("\n", readOnly));
-                        return new PrefabMigrationRun.Outcome { refused = refused };
+            var executing = false;
+            try {
+                return WithProjectScenesOpen("progress.title", () => {
+                    using (var survey = PrefabMigrationRun.Plan()) {
+                        var readOnly = survey.Files()
+                            .Where(p => File.GetAttributes(FileUtil.GetPhysicalPath(p)).HasFlag(FileAttributes.ReadOnly))
+                            .ToList();
+                        if (readOnly.Count > 0) {
+                            var refused = SpsLocalization.Get("prefabMigration.result.readOnlyFiles", readOnly.Count);
+                            Debug.LogError(refused + "\n" + string.Join("\n", readOnly));
+                            return new PrefabMigrationRun.Outcome { refused = refused };
+                        }
+                        if (survey.blocked.Count > 0) {
+                            Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
+                                           + "\n" + string.Join("\n", survey.blocked));
+                        }
+                        if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
+                        executing = true;
+                        return PrefabMigrationRun.Execute(survey, before, probe);
                     }
-                    if (survey.blocked.Count > 0) {
-                        Debug.LogError(SpsLocalization.Get("prefabMigration.log.blocked")
-                                       + "\n" + string.Join("\n", survey.blocked));
-                    }
-                    if (confirm != null && !confirm(survey)) return new PrefabMigrationRun.Outcome { refused = "" };
-                    return PrefabMigrationRun.Execute(survey, before, probe);
-                }
-            });
+                });
+            } catch (Exception e) when (!executing) {
+                Debug.LogException(e);
+                return new PrefabMigrationRun.Outcome { refused = SpsLocalization.Get("prefabMigration.result.notStarted"), error = e };
+            }
+        }
+
+        /**
+         * Asked before anything is put on disk or read back from it, since either would lose this work. NDMF keeps a
+         * scene of its own open that it never saves and only marks clean later, from EditorApplication.update.
+         */
+        internal static bool HasUnsavedWork() {
+            return Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                       .Any(s => s.isLoaded && s.isDirty && !NDMFPreviewSceneManager.IsPreviewScene(s))
+                   || Resources.FindObjectsOfTypeAll<UnityEngine.Object>().Any(o => EditorUtility.IsDirty(o)
+                       && EditorUtility.IsPersistent(o) && AssetDatabase.GetAssetPath(o).EndsWith(".prefab"));
         }
 
         /** Returns null, and leaves the setting on, when CannotDisableReason refuses. */
@@ -193,8 +217,7 @@ namespace VF.Prefabs {
         private static T WithProjectScenesOpen<T>(string title, Func<T> body) {
             var openScenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
             var listed = new HashSet<string>(openScenes.Select(s => s.path));
-            var unload = new List<Scene>();
-            var remove = new List<Scene>();
+            var opened = new List<string>();
             try {
                 var toOpen = ScenesToOpen(
                     AssetDatabase.FindAssets("t:SceneAsset").Select(AssetDatabase.GUIDToAssetPath),
@@ -203,17 +226,28 @@ namespace VF.Prefabs {
                 );
                 for (var i = 0; i < toOpen.Count; i++) {
                     Progress(title, i / (float)toOpen.Count * 0.3f, "progress.openingScenes", toOpen[i]);
-                    var scene = EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive);
-                    (listed.Contains(toOpen[i]) ? unload : remove).Add(scene);
+                    EditorSceneManager.OpenScene(toOpen[i], OpenSceneMode.Additive);
+                    opened.Add(toOpen[i]);
                 }
                 Progress(title, 0.3f, "progress.scanning");
                 return body();
             } finally {
-                // Putting the files back already restored the scenes as they were, which leaves these handles invalid.
-                foreach (var scene in unload.Where(s => s.IsValid())) EditorSceneManager.CloseScene(scene, false);
-                foreach (var scene in remove.Where(s => s.IsValid())) EditorSceneManager.CloseScene(scene, true);
-                EditorUtility.UnloadUnusedAssetsImmediate();
-                EditorUtility.ClearProgressBar();
+                try {
+                    // By path, since reading the rewritten scenes back or putting the files back reopens scenes under new handles.
+                    foreach (var path in opened) {
+                        var scene = SceneManager.GetSceneByPath(path);
+                        if (!scene.IsValid() || !scene.isLoaded) continue;
+                        var removeIt = !listed.Contains(path);
+                        try {
+                            EditorSceneManager.CloseScene(scene, removeIt);
+                        } catch (Exception e) {
+                            Debug.LogException(e);
+                        }
+                    }
+                    EditorUtility.UnloadUnusedAssetsImmediate();
+                } finally {
+                    EditorUtility.ClearProgressBar();
+                }
             }
         }
 
@@ -224,13 +258,8 @@ namespace VF.Prefabs {
         internal static string CannotDisableReason() {
             var reason = CannotRunReason();
             if (reason != null) return reason;
-            if (PrefabMigrationTemporaryCopy.Pending) {
-                return SpsLocalization.Get("prefabMigration.log.pending", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir));
-            }
-            var unsaved = Enumerable.Range(0, SceneManager.sceneCount).Any(i => SceneManager.GetSceneAt(i).isLoaded && SceneManager.GetSceneAt(i).isDirty)
-                          || Resources.FindObjectsOfTypeAll<UnityEngine.Object>().Any(o => EditorUtility.IsDirty(o)
-                              && EditorUtility.IsPersistent(o) && AssetDatabase.GetAssetPath(o).EndsWith(".prefab"));
-            return unsaved ? SpsLocalization.Get("prefabMigration.mode.unsaved") : null;
+            if (PrefabMigrationTemporaryCopy.Pending) return SpsLocalization.Get("prefabMigration.mode.pending");
+            return HasUnsavedWork() ? SpsLocalization.Get("prefabMigration.mode.unsaved") : null;
         }
 
         internal static string CannotRunReason() {

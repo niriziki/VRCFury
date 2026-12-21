@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using nadena.dev.ndmf.preview;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -33,25 +34,71 @@ namespace VF.Prefabs {
             return Directory.Exists(Dir);
         }
 
+        /**
+         * Each copy has a numbered name, which keeps deep asset paths short. The list of copies is written last and
+         * holds the length and hash of each, so a copy that is missing or was changed is found before anything is put
+         * back from it.
+         */
         public static void Create(IEnumerable<string> assetPaths) {
             if (Pending) throw new InvalidOperationException("A temporary copy from an earlier migration is still there: " + Dir);
             Discard();
-            foreach (var assetPath in assetPaths.Distinct()) {
-                var copy = Path.Combine(FilesDir, assetPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(copy));
+            Directory.CreateDirectory(FilesDir);
+            var lines = assetPaths.Distinct().Select((assetPath, i) => {
+                var copy = Path.Combine(FilesDir, i.ToString());
                 File.Copy(FileUtil.GetPhysicalPath(assetPath), copy);
+                return string.Join("\t", i, new FileInfo(copy).Length, Hash(copy), assetPath);
+            }).ToList();
+            File.WriteAllLines(ReadyFile + ".tmp", lines);
+            File.Move(ReadyFile + ".tmp", ReadyFile);
+        }
+
+        private class Entry {
+            public string copy;
+            public long length;
+            public string hash;
+            public string assetPath;
+        }
+
+        private static List<Entry> Entries() {
+            return File.ReadAllLines(ReadyFile).Where(line => line.Length > 0).Select(line => {
+                var parts = line.Split(new[] { '\t' }, 4);
+                return new Entry {
+                    copy = Path.Combine(FilesDir, parts[0]),
+                    length = long.Parse(parts[1]),
+                    hash = parts[2],
+                    assetPath = parts[3]
+                };
+            }).ToList();
+        }
+
+        private static string Hash(string file) {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var stream = File.OpenRead(file)) {
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
             }
-            File.WriteAllText(ReadyFile, "");
         }
 
         internal static List<string> HeldAssetPaths() {
-            var prefix = Path.GetFullPath(FilesDir).Length + 1;
-            return Directory.GetFiles(FilesDir, "*", SearchOption.AllDirectories)
-                .Select(file => Path.GetFullPath(file).Substring(prefix).Replace('\\', '/'))
-                .ToList();
+            return Entries().Select(e => e.assetPath).ToList();
         }
 
         public static bool Restore(SceneSetup[] scenes) {
+            List<Entry> entries;
+            try {
+                entries = Entries();
+                var damaged = entries.Where(e => !File.Exists(e.copy) || new FileInfo(e.copy).Length != e.length || Hash(e.copy) != e.hash)
+                    .Select(e => e.copy + " (" + e.assetPath + ")")
+                    .ToList();
+                if (entries.Count == 0 || damaged.Count > 0) {
+                    Debug.LogError("The temporary copy is incomplete, so nothing was put back from it. Missing or changed:\n"
+                                   + string.Join("\n", damaged));
+                    return false;
+                }
+            } catch (Exception e) {
+                Debug.LogException(e);
+                return false;
+            }
+
             var switched = false;
             try {
                 if (scenes == null) {
@@ -63,19 +110,24 @@ namespace VF.Prefabs {
                     switched = true;
                 }
 
-                var assetPaths = HeldAssetPaths();
-                foreach (var assetPath in assetPaths) {
-                    File.Copy(Path.Combine(FilesDir, assetPath), FileUtil.GetPhysicalPath(assetPath), true);
-                }
-                /*
-                 * Importing a source also re-imports what depends on it, and unity refuses that for a file it has not
-                 * seen change yet, so all of them are handed over in one batch.
-                 */
-                VRCFuryAssetDatabase.WithAssetEditing(() => {
-                    foreach (var assetPath in assetPaths) {
-                        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                var copied = new List<string>();
+                try {
+                    foreach (var entry in entries) {
+                        File.Copy(entry.copy, FileUtil.GetPhysicalPath(entry.assetPath), true);
+                        copied.Add(entry.assetPath);
                     }
-                });
+                } finally {
+                    /*
+                     * Importing a source also re-imports what depends on it, and unity refuses that for a file it has
+                     * not seen change yet, so all of them are handed over in one batch. Files already copied when one
+                     * fails are handed over too, or memory would keep migrated objects over the files put back.
+                     */
+                    VRCFuryAssetDatabase.WithAssetEditing(() => {
+                        foreach (var assetPath in copied) {
+                            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                        }
+                    });
+                }
 
                 TryDiscard();
                 return true;
@@ -129,16 +181,21 @@ namespace VF.Prefabs {
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s => s.isLoaded && s.isDirty)
-                || PrefabStageUtility.GetCurrentPrefabStage() != null
-                || HeldAssetPaths().Where(p => !p.EndsWith(".unity"))
-                    .Any(p => AssetDatabase.LoadAllAssetsAtPath(p).Any(EditorUtility.IsDirty))) {
-                var dirty = SpsLocalization.Get("prefabMigration.recover.unsaved");
-                Debug.LogWarning(dirty);
+            var scenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
+            string refused = null;
+            if (PrefabMigration.HasUnsavedWork() || PrefabStageUtility.GetCurrentPrefabStage() != null) {
+                refused = SpsLocalization.Get("prefabMigration.recover.unsaved");
+            } else if (scenes.Any(s => string.IsNullOrEmpty(s.path))
+                       && scenes.Any(s => s.isLoaded && !string.IsNullOrEmpty(s.path) && !NDMFPreviewSceneManager.IsPreviewScene(s))) {
+                // The scenes are only closed while the files are put back when every one of them has a file to reopen.
+                refused = SpsLocalization.Get("prefabMigration.result.unsavedScene");
+            }
+            if (refused != null) {
+                Debug.LogWarning(refused);
                 if (!Application.isBatchMode) {
                     DialogUtils.DisplayDialog(
                         SpsLocalization.Get("prefabMigration.title"),
-                        dirty,
+                        refused,
                         SpsLocalization.Get("prefabMigration.ok")
                     );
                 }
