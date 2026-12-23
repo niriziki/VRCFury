@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using nadena.dev.ndmf.preview;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using VF.Utils;
+
+namespace VF.Prefabs {
+    /**
+     * A copy of every file a migration rewrites, kept only while the run is going. A copy that is still there at the
+     * next editor load means the files on disk are not in a state anyone chose, but putting it back discards whatever
+     * was saved since, so that is only done after the user has been asked.
+     */
+    internal static class PrefabMigrationTemporaryCopy {
+        public const string Dir = "Library/SpsNdmf/MigrationTemporaryCopy";
+        private const string FilesDir = Dir + "/files";
+        private const string ReadyFile = Dir + "/ready";
+        internal const string AskedKey = Dir + "/asked";
+
+        public static bool Pending => File.Exists(ReadyFile);
+
+        [InitializeOnLoadMethod]
+        private static void OnLoad() {
+            if (ShouldAskOnLoad()) EditorApplication.delayCall += () => RecoverInterrupted(ConfirmInEditor);
+        }
+
+        internal static bool ShouldAskOnLoad() {
+            if (SessionState.GetBool(AskedKey, false)) return false;
+            SessionState.SetBool(AskedKey, true);
+            return Directory.Exists(Dir);
+        }
+
+        /**
+         * Each copy has a numbered name, which keeps deep asset paths short. The list of copies is written last and
+         * holds the length and hash of each, so a copy that is missing or was changed is found before anything is put
+         * back from it.
+         */
+        public static void Create(IEnumerable<string> assetPaths) {
+            if (Pending) throw new InvalidOperationException("A temporary copy from an earlier migration is still there: " + Dir);
+            Discard();
+            Directory.CreateDirectory(FilesDir);
+            var lines = assetPaths.Distinct().Select((assetPath, i) => {
+                var copy = Path.Combine(FilesDir, i.ToString());
+                File.Copy(FileUtil.GetPhysicalPath(assetPath), copy);
+                return string.Join("\t", i, new FileInfo(copy).Length, Hash(copy), assetPath);
+            }).ToList();
+            File.WriteAllLines(ReadyFile + ".tmp", lines);
+            File.Move(ReadyFile + ".tmp", ReadyFile);
+        }
+
+        private class Entry {
+            public string copy;
+            public long length;
+            public string hash;
+            public string assetPath;
+        }
+
+        private static List<Entry> Entries() {
+            return File.ReadAllLines(ReadyFile).Where(line => line.Length > 0).Select(line => {
+                var parts = line.Split(new[] { '\t' }, 4);
+                return new Entry {
+                    copy = Path.Combine(FilesDir, parts[0]),
+                    length = long.Parse(parts[1]),
+                    hash = parts[2],
+                    assetPath = parts[3]
+                };
+            }).ToList();
+        }
+
+        private static string Hash(string file) {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var stream = File.OpenRead(file)) {
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+            }
+        }
+
+        internal static List<string> HeldAssetPaths() {
+            return Entries().Select(e => e.assetPath).ToList();
+        }
+
+        public static bool Restore(SceneSetup[] scenes) {
+            List<Entry> entries;
+            try {
+                entries = Entries();
+                var damaged = entries.Where(e => !File.Exists(e.copy) || new FileInfo(e.copy).Length != e.length || Hash(e.copy) != e.hash)
+                    .Select(e => e.copy + " (" + e.assetPath + ")")
+                    .ToList();
+                if (entries.Count == 0 || damaged.Count > 0) {
+                    Debug.LogError("The temporary copy is incomplete, so nothing was put back from it. Missing or changed:\n"
+                                   + string.Join("\n", damaged));
+                    return false;
+                }
+            } catch (Exception e) {
+                Debug.LogException(e);
+                return false;
+            }
+
+            var switched = false;
+            try {
+                if (scenes == null) {
+                    var current = EditorSceneManager.GetSceneManagerSetup();
+                    if (current.Length > 0 && current.All(s => !string.IsNullOrEmpty(s.path))) scenes = current;
+                }
+                if (scenes != null) {
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                    switched = true;
+                }
+
+                var copied = new List<string>();
+                var importFailed = false;
+                try {
+                    foreach (var entry in entries) {
+                        File.Copy(entry.copy, FileUtil.GetPhysicalPath(entry.assetPath), true);
+                        copied.Add(entry.assetPath);
+                    }
+                } finally {
+                    /*
+                     * Importing a source also re-imports what depends on it, and unity refuses that for a file it has
+                     * not seen change yet, so all of them are handed over in one batch. Files already copied when one
+                     * fails are handed over too, or memory would keep migrated objects over the files put back.
+                     */
+                    try {
+                        VRCFuryAssetDatabase.WithAssetEditing(() => {
+                            foreach (var assetPath in copied) {
+                                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                            }
+                        });
+                    } catch (Exception e) {
+                        // Thrown from here, it would hide why the copying failed.
+                        Debug.LogException(e);
+                        importFailed = true;
+                    }
+                }
+                if (importFailed) return false;
+
+                TryDiscard();
+                return true;
+            } catch (Exception e) {
+                Debug.LogException(e);
+                return false;
+            } finally {
+                if (switched) {
+                    try {
+                        EditorSceneManager.RestoreSceneManagerSetup(scenes);
+                    } catch (Exception e) {
+                        Debug.LogException(e);
+                    }
+                }
+            }
+        }
+
+        /** Once the folder is only partly deleted, the copy can no longer be put back, so it must stop counting as one. */
+        public static void Discard() {
+            if (File.Exists(ReadyFile)) File.Delete(ReadyFile);
+            if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
+        }
+
+        /** For when the files are already where they belong, and a folder left behind changes nothing about that. */
+        public static void TryDiscard() {
+            try {
+                Discard();
+            } catch (Exception e) {
+                Debug.LogException(e);
+            }
+        }
+
+        internal static bool ConfirmInEditor(IReadOnlyList<string> files) {
+            if (Application.isBatchMode) {
+                Debug.LogError(SpsLocalization.Get("prefabMigration.log.pending", Path.GetFullPath(Dir)));
+                return false;
+            }
+            Debug.Log(SpsLocalization.Get("prefabMigration.log.pendingFiles") + "\n" + string.Join("\n", files));
+            return DialogUtils.DisplayDialog(
+                SpsLocalization.Get("prefabMigration.title"),
+                SpsLocalization.Get("prefabMigration.recover.confirm", files.Count, Path.GetFullPath(Dir)),
+                SpsLocalization.Get("prefabMigration.recover.ok"),
+                SpsLocalization.Get("prefabMigration.recover.later")
+            );
+        }
+
+        internal static void RecoverInterrupted(Func<IReadOnlyList<string>, bool> confirm) {
+            if (!Directory.Exists(Dir)) return;
+            if (!Pending) {
+                TryDiscard();
+                return;
+            }
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var scenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
+            string refused = null;
+            if (PrefabMigration.HasUnsavedWork() || PrefabStageUtility.GetCurrentPrefabStage() != null) {
+                refused = SpsLocalization.Get("prefabMigration.recover.unsaved");
+            } else if (scenes.Any(s => string.IsNullOrEmpty(s.path))
+                       && scenes.Any(s => s.isLoaded && !string.IsNullOrEmpty(s.path) && !NDMFPreviewSceneManager.IsPreviewScene(s))) {
+                // The scenes are only closed while the files are put back when every one of them has a file to reopen.
+                refused = SpsLocalization.Get("prefabMigration.result.unsavedScene");
+            }
+            if (refused != null) {
+                Debug.LogWarning(refused);
+                if (!Application.isBatchMode) {
+                    DialogUtils.DisplayDialog(
+                        SpsLocalization.Get("prefabMigration.title"),
+                        refused,
+                        SpsLocalization.Get("prefabMigration.ok")
+                    );
+                }
+                return;
+            }
+            List<string> held = null;
+            try {
+                held = HeldAssetPaths();
+            } catch (Exception e) {
+                // A list that cannot be read is reported like a copy that cannot be put back, and is kept as it is.
+                Debug.LogException(e);
+            }
+            if (held != null && !confirm(held)) return;
+
+            var restored = held != null && Restore(null);
+            var message = restored
+                ? SpsLocalization.Get("prefabMigration.recovered")
+                : SpsLocalization.Get("prefabMigration.restoreFailed", Path.GetFullPath(Dir));
+            if (restored) Debug.Log(message);
+            else Debug.LogError(message);
+            if (!Application.isBatchMode) {
+                DialogUtils.DisplayDialog(
+                    SpsLocalization.Get("prefabMigration.title"),
+                    message,
+                    SpsLocalization.Get("prefabMigration.ok")
+                );
+            }
+        }
+    }
+}
