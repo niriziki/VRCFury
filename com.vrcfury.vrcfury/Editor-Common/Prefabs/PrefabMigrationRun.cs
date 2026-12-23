@@ -162,11 +162,17 @@ namespace VF.Prefabs {
             return outcome;
         }
 
+        /** A component that cannot be found again by its id could not be verified, so the run must not start with one. */
         private static List<Expected> Expectations(Survey survey) {
             var targets = survey.items.Select(i => i.target).Concat(survey.kept).ToArray();
             var ids = new GlobalObjectId[targets.Length];
+            var found = new Object[targets.Length];
             GlobalObjectId.GetGlobalObjectIdsSlow(targets, ids);
+            GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(ids, found);
             return targets.Select((target, i) => {
+                if (ids[i].targetObjectId == 0 || found[i] != target) {
+                    throw new InvalidOperationException("Could not find this component again by its id: " + Where(target));
+                }
                 var isItem = i < survey.items.Count;
                 var value = isItem ? survey.items[i].Planned : target;
                 return new Expected {
@@ -296,7 +302,7 @@ namespace VF.Prefabs {
                 var all = BulkUpgradeUtils.FindAll<VRCFuryComponent>().Where(c => c != null).ToList();
                 var broken = new HashSet<VRCFuryComponent>(all.Where(c => c.IsBroken()));
                 survey.broken.AddRange(broken.Select(Where));
-                var inventory = StoredInAFile(all.Where(c => !(c is VRCFury)).ToArray());
+                var inventory = all.Where(c => !(c is VRCFury) && IsStoredInAFile(c)).ToList();
                 var items = survey.items;
                 var blocked = survey.blocked;
                 var blockedGroups = new HashSet<object>();
@@ -383,16 +389,15 @@ namespace VF.Prefabs {
             }
         }
 
-        /**
-         * Those that unity can find again by their id. The Inspector of a locked component keeps an upgraded clone of it
-         * hidden in the scene, which is never saved and has no such id.
-         */
-        private static List<VRCFuryComponent> StoredInAFile(VRCFuryComponent[] components) {
-            var ids = new GlobalObjectId[components.Length];
-            var found = new Object[components.Length];
-            GlobalObjectId.GetGlobalObjectIdsSlow(components, ids);
-            GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(ids, found);
-            return components.Where((c, i) => ids[i].targetObjectId != 0 && found[i] == c).ToList();
+        /** The Inspector of a locked component keeps an upgraded clone of it hidden in the scene, which is never saved. */
+        private static bool IsStoredInAFile(VRCFuryComponent c) {
+            if (EditorUtility.IsPersistent(c)) return true;
+            var scene = c.gameObject.scene;
+            if (string.IsNullOrEmpty(scene.path) || NDMFPreviewSceneManager.IsPreviewScene(scene)) return false;
+            for (var t = c.transform; t != null; t = t.parent) {
+                if ((t.gameObject.hideFlags & HideFlags.DontSaveInEditor) != 0) return false;
+            }
+            return true;
         }
 
         /**
