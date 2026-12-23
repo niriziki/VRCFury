@@ -135,12 +135,63 @@ namespace VF.Tests {
                 instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
                 var source = prefab.GetComponent<VRCFuryHapticSocket>();
                 var copy = instance.GetComponent<VRCFuryHapticSocket>();
-                var differ = typeof(PrefabMigrationRun).GetMethod("ManagedReferencesDiffer", BindingFlags.Static | BindingFlags.NonPublic);
 
-                Assert.That(differ.Invoke(null, new object[] { copy, source }), Is.False);
+                Assert.That(PrefabMigrationRun.ActionsDiffer(copy, copy, source), Is.False);
 
-                ((ObjectToggleAction)copy.activeActions.actions[0]).obj = instance.transform.Find("Other").gameObject;
-                Assert.That(differ.Invoke(null, new object[] { copy, source }), Is.True);
+                var action = (ObjectToggleAction)copy.activeActions.actions[0];
+                action.obj = instance.transform.Find("Other").gameObject;
+                Assert.That(PrefabMigrationRun.ActionsDiffer(copy, copy, source), Is.True, "another object of the instance");
+                action.obj = null;
+                Assert.That(PrefabMigrationRun.ActionsDiffer(copy, copy, source), Is.True, "cleared while the object is there");
+                Object.DestroyImmediate(instance.transform.Find("Inside").gameObject);
+                Assert.That(PrefabMigrationRun.ActionsDiffer(copy, copy, source), Is.False, "the object is deleted from the instance");
+            } finally {
+                if (instance != null) Object.DestroyImmediate(instance);
+                Object.DestroyImmediate(obj);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
+        public void TheIdOfAMissingAssetTellsActionsApart() {
+            var objects = new[] { new GameObject("A"), new GameObject("B") };
+            try {
+                var sockets = objects.Select(o => o.AddComponent<VRCFuryHapticSocket>()).ToList();
+                foreach (var socket in sockets) {
+                    var clip = new GuidAnimationClip { id = "11111111111111111111111111111111|Assets/Gone.anim" };
+                    socket.activeActions.actions.Add(new AnimationClipAction { clip = clip });
+                }
+                Assert.That(PrefabMigrationRun.ActionsDiffer(sockets[0], sockets[0], sockets[1]), Is.False);
+                ((AnimationClipAction)sockets[1].activeActions.actions[0]).clip.id = "22222222222222222222222222222222|Assets/Gone.anim";
+                Assert.That(PrefabMigrationRun.ActionsDiffer(sockets[0], sockets[0], sockets[1]), Is.True);
+            } finally {
+                foreach (var o in objects) Object.DestroyImmediate(o);
+            }
+        }
+
+        [Test]
+        public void EntriesThatHoldActionsAreLockedOnAPrefabInstance() {
+            var path = "Assets/PrefabInstanceModeTest-" + Guid.NewGuid().ToString("N") + ".prefab";
+            var obj = new GameObject("Socket");
+            GameObject instance = null;
+            try {
+                obj.AddComponent<VRCFuryHapticSocket>();
+                obj.AddComponent<VRCFuryHapticPlug>();
+                var prefab = PrefabUtility.SaveAsPrefabAsset(obj, path);
+                instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                bool Locks(VRCFuryComponent c, string list) {
+                    using (var so = new SerializedObject(c)) return PrefabInstanceMode.LocksEntries(so.FindProperty(list));
+                }
+                foreach (var type in new[] { typeof(VRCFuryHapticSocket), typeof(VRCFuryHapticPlug) }) {
+                    var onInstance = (VRCFuryComponent)instance.GetComponent(type);
+                    var onAsset = (VRCFuryComponent)prefab.GetComponent(type);
+                    Assert.That(Locks(onInstance, "depthActions2"), Is.True, type.Name);
+                    Assert.That(Locks(onAsset, "depthActions2"), Is.False, type.Name);
+                }
+                Assert.That(Locks(instance.GetComponent<VRCFuryHapticSocket>(), "activeActions.actions"), Is.True);
+                Assert.That(Locks(instance.GetComponent<VRCFuryHapticSocket>(), "tags"), Is.False);
+                Assert.That(Locks(instance.GetComponent<VRCFuryHapticSocket>(), "guidedPathStops"), Is.False);
+                Assert.That(Locks(instance.GetComponent<VRCFuryHapticPlug>(), "includeTags"), Is.False);
             } finally {
                 if (instance != null) Object.DestroyImmediate(instance);
                 Object.DestroyImmediate(obj);
@@ -241,7 +292,7 @@ namespace VF.Tests {
                 "result.saveFailed", "result.notStarted", "mode.pending", "progress.verifying",
                 "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
                 "log.pending", "log.pendingFiles", "log.leftover",
-                "blocked.componentCount", "blocked.managedReference", "blocked.failed", "blocked.broken",
+                "blocked.componentCount", "blocked.failed", "blocked.broken",
                 "recovered", "restoreFailed", "recover.confirm", "recover.ok", "recover.later", "recover.unsaved",
                 "actionsLocked"
             };

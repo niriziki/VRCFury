@@ -32,7 +32,6 @@
   "prefabMigration.log.blocked": "SPS cannot migrate these components. Every component that comes from the same prefab asset was left as it was, without migrating it:",
   "prefabMigration.log.skipped": "SPS could not migrate these components, because they live in read-only packages:",
   "prefabMigration.blocked.componentCount": "migrating this component adds or removes components, which cannot be expressed as an override",
-  "prefabMigration.blocked.managedReference": "this prefab instance would need to override an animation action list, which unity cannot store on a prefab instance",
   "prefabMigration.blocked.failed": "migration failed ({0})",
   "prefabMigration.blocked.broken": "this component failed to load",
   "prefabMigration.progress.title": "SPS: migrating project data",
@@ -56,5 +55,5 @@
   "prefabMigration.log.pending": "The previous SPS data migration is still interrupted. Open the editor and put the files back to their state before the migration. Temporary copy location: {0}",
   "prefabMigration.log.pendingFiles": "Files held in the temporary copy:",
   "prefabMigration.log.leftover": "The temporary copy of the migration could not be deleted. While this folder is left, the editor will say that the previous migration was interrupted, although it was not. Close Unity and delete this folder: {0}",
-  "prefabMigration.actionsLocked": "Actions can only be edited in the prefab asset. Unity cannot store them as an override on a prefab instance. Everything else here, including adding and removing depth animations, can be edited normally."
+  "prefabMigration.actionsLocked": "Actions can only be edited, and depth animations can only be added, removed or reordered, in the prefab asset. If that were done on a prefab instance, a later change to the actions of the prefab asset could leave this component unreadable. Everything else here can be edited normally."
 }

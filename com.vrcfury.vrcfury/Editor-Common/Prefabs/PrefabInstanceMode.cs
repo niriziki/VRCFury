@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -75,10 +76,20 @@ namespace VF.Prefabs {
         }
 
         /**
-         * An action list is the one part of a socket or plug that lives in a [SerializeReference] field, which unity
-         * cannot store as a prefab override. Everything else about a depth animation -- its range, units, even adding
-         * and removing entries -- is an ordinary field and stays editable.
+         * Actions live in a [SerializeReference] field, and what unity stores for one that was changed on an instance
+         * points at the actions of the source by number. Once such an action is deleted from the source, the instance's
+         * whole component can no longer be loaded. The same goes for adding, removing or moving an entry that holds
+         * actions, so only the other fields of an entry stay editable.
          */
+        public static bool LocksEntries(SerializedProperty list) {
+            var target = list?.serializedObject.targetObject;
+            if (!(target is VRCFuryComponent) || !PrefabUtility.IsPartOfPrefabInstance(target)) return false;
+            if (list.propertyPath.EndsWith(".actions")) return true;
+            var entries = target.GetType().GetField(list.propertyPath)?.FieldType;
+            return entries != null && entries.IsGenericType
+                && entries.GetGenericArguments()[0].GetFields().Any(f => f.FieldType == typeof(State));
+        }
+
         public static VisualElement LockActionsOnPrefabInstance(SerializedProperty prop, VisualElement actions) {
             var target = prop.serializedObject.targetObject;
             if (!(target is VRCFuryComponent) || !PrefabUtility.IsPartOfPrefabInstance(target)) return actions;

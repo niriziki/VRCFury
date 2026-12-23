@@ -32,7 +32,6 @@
   "prefabMigration.log.blocked": "以下のコンポーネントは移行できません。同じプレハブアセットに由来するコンポーネントは、すべて移行せずにそのままにしました:",
   "prefabMigration.log.skipped": "以下のコンポーネントは読み取り専用パッケージ内にあるため移行できませんでした:",
   "prefabMigration.blocked.componentCount": "このコンポーネントの移行はコンポーネントの追加・削除を伴い、オーバーライドとして表現できません",
-  "prefabMigration.blocked.managedReference": "このプレハブインスタンスはアニメーションのアクション一覧をオーバーライドする必要がありますが、Unity はそれをプレハブインスタンスに保存できません",
   "prefabMigration.blocked.failed": "移行に失敗しました ({0})",
   "prefabMigration.blocked.broken": "このコンポーネントは読み込みに失敗しています",
   "prefabMigration.progress.title": "SPS: プロジェクトのデータを移行中",
@@ -56,5 +55,5 @@
   "prefabMigration.log.pending": "前回の SPS のデータ移行が途中で止まったままです。エディターを開いて、移行前の状態に戻してください。一時コピーの場所: {0}",
   "prefabMigration.log.pendingFiles": "一時コピーが残っているファイル:",
   "prefabMigration.log.leftover": "移行の一時コピーを削除できませんでした。このフォルダーが残っていると、次に「前回の移行が途中で止まっていました」と表示されますが、実際には止まっていません。Unity を閉じてから、次のフォルダーを削除してください: {0}",
-  "prefabMigration.actionsLocked": "アクションはプレハブアセットでのみ編集できます。Unity はこれをプレハブインスタンスのオーバーライドとして保存できません。Depth Animation の追加・削除を含め、それ以外の項目は通常どおり編集できます。"
+  "prefabMigration.actionsLocked": "アクションの編集と、Depth Animation の項目の追加・削除・並べ替えは、プレハブアセットでのみ行えます。プレハブインスタンスで行うと、あとでプレハブアセットのアクションを変えたときに、このコンポーネントを読み込めなくなることがあるためです。それ以外の項目は通常どおり編集できます。"
 }
