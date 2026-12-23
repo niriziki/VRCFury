@@ -224,11 +224,18 @@ namespace VfStubTests {
             PlugSocketConverter.ClearResetFlagsMissingFrom(socket, typeof(Transform));
             var so = new SerializedObject(socket);
             so.FindProperty("legacyOffset.z").floatValue = 0.7f;
+            var tags = so.FindProperty("tags");
+            tags.arraySize = 1;
+            tags.GetArrayElementAtIndex(0).stringValue = "alpha";
             so.ApplyModifiedPropertiesWithoutUndo();
 
             StubTestUtil.UpgradeSpsNdmf(socket);
 
-            Assert.That(new SerializedObject(socket).FindProperty("legacyOffsetLocal.z").floatValue, Is.EqualTo(0.7f).Within(1e-5f));
+            var upgraded = new SerializedObject(socket);
+            var channels = upgraded.FindProperty("channelSettings.channels");
+            Assert.That(channels.arraySize, Is.EqualTo(1));
+            Assert.That(channels.GetArrayElementAtIndex(0).FindPropertyRelative("id").stringValue, Is.EqualTo("alpha"));
+            Assert.That(upgraded.FindProperty("legacyOffsetLocal.z").floatValue, Is.EqualTo(0.7f).Within(1e-5f));
         }
 
         // Showing a component upgrades legacy data in place and lets the editors normalize it. The stub does this
