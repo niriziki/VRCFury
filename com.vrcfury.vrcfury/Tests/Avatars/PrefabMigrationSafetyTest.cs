@@ -154,11 +154,16 @@ namespace VF.Tests {
                 var sourcePath = work.dir + "/A.prefab";
                 MigrateAnInstanceOnItsOwn(work, sourcePath);
                 var before = Fixtures.Describe(InstanceOf(work, sourcePath));
+                var sourceHash = Fixtures.Hashes(work.dir)["A.prefab"];
 
                 var outcome = PrefabMigration.MigrateProject();
 
                 Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Assert.That(outcome.blocked, Is.Empty);
+                Assert.That(outcome.leftOut, Is.EqualTo(0));
                 Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.True, "the source was not migrated");
+                Assert.That(Fixtures.Hashes(work.dir)["A.prefab"], Is.Not.EqualTo(sourceHash), "A.prefab was not rewritten");
                 var after = Fixtures.Describe(InstanceOf(work, sourcePath));
                 Assert.That(after, Is.EqualTo(before), Fixtures.Difference(before, after));
                 Assert.That(ActionOverrides(InstanceOf(work, sourcePath)), Is.Empty);
@@ -171,9 +176,51 @@ namespace VF.Tests {
             }
         }
 
+        /** Old instances of the prefab variant inherit from an up-to-date source whose own source is old. */
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AVariantThatIsAlreadyUpToDateKeepsItsValuesWhenItsSourceIsMigrated(string version) {
+            using (var work = Prepare(version)) {
+                var sourcePath = work.dir + "/A.prefab";
+                var variantPath = work.dir + "/A Variant.prefab";
+                if (PrefabInstanceMode.IsUpToDate(Socket(sourcePath))) Assert.Ignore("nothing to migrate");
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Socket(variantPath)), Is.EqualTo(Socket(sourcePath)));
+                MigrateOnItsOwn(Socket(variantPath));
+                PrefabUtility.SavePrefabAsset(AssetDatabase.LoadAssetAtPath<GameObject>(variantPath));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(PrefabInstanceMode.IsUpToDate(Socket(variantPath)), Is.True, "the prefab variant was not migrated on its own");
+                Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.False, "the source was migrated too");
+                var before = Fixtures.Describe(Socket(variantPath));
+
+                var outcome = PrefabMigration.MigrateProject();
+
+                Assert.That(outcome.completed, Is.True, "restored: " + outcome.restored + "\n" + outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Assert.That(outcome.blocked, Is.Empty);
+                Assert.That(outcome.leftOut, Is.EqualTo(0));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                var after = Fixtures.Describe(Socket(variantPath));
+                Assert.That(after, Is.EqualTo(before), Fixtures.Difference(before, after));
+                Assert.That(
+                    Fixtures.Components(work.prefabPaths).Where(c => !PrefabInstanceMode.IsUpToDate(c.component)).Select(c => c.key),
+                    Is.Empty, "still owe a migration");
+
+                var hashes = Fixtures.Hashes(work.dir);
+                var second = PrefabMigration.MigrateProject();
+                Assert.That(second.completed, Is.True, second.error + "\n" + string.Join("\n", second.mismatched));
+                Assert.That(second.written, Is.EqualTo(0));
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(hashes));
+            }
+        }
+
         private static void MigrateAnInstanceOnItsOwn(Work work, string sourcePath) {
             if (PrefabInstanceMode.IsUpToDate(Socket(sourcePath))) Assert.Ignore("nothing to migrate");
-            var instance = InstanceOf(work, sourcePath);
+            MigrateOnItsOwn(InstanceOf(work, sourcePath));
+            EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
+            Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+            Assert.That(PrefabInstanceMode.IsUpToDate(InstanceOf(work, sourcePath)), Is.True, "the instance was not migrated on its own");
+            Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.False, "the source was migrated too");
+        }
+
+        private static void MigrateOnItsOwn(VRCFuryHapticSocket instance) {
             using (var so = new SerializedObject(instance)) {
                 var offset = so.FindProperty("legacyOffset");
                 if (offset == null) Assert.Ignore("no old-format offset");
@@ -188,10 +235,6 @@ namespace VF.Tests {
             }
             PrefabUtility.RecordPrefabInstancePropertyModifications(instance);
             EditorUtility.SetDirty(instance);
-            EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
-            Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
-            Assert.That(PrefabInstanceMode.IsUpToDate(InstanceOf(work, sourcePath)), Is.True, "the instance was not migrated on its own");
-            Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.False, "the source was migrated too");
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
@@ -388,7 +431,7 @@ namespace VF.Tests {
             Assert.That(PrefabMigration.Message(outcome), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.done", 3) + broken));
 
             outcome.written = 0;
-            Assert.That(PrefabMigration.Message(outcome), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.upToDate") + broken));
+            Assert.That(PrefabMigration.Message(outcome), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.aborted", 1) + broken));
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
@@ -1316,6 +1359,39 @@ namespace VF.Tests {
                 Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(untitled));
                 Assert.That(SceneManager.GetSceneByPath(work.mainPath).isLoaded, Is.True, "main.unity was not loaded again");
                 Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void APutBackThatDidNotLeaveTheFilesAsTheyWereIsNotCalledDone(string version) {
+            using (var work = Prepare(version)) {
+                Interrupt(work);
+                var copy = HashesOfCopy();
+                var prefabPath = work.dir + "/A.prefab";
+                var rewritten = false;
+                var errors = new List<string>();
+                Application.LogCallback collect = (message, trace, type) => {
+                    if (type == LogType.Error) errors.Add(message);
+                };
+                EditorSceneManager.SceneOpenedCallback rewrite = (scene, mode) => {
+                    if (scene.path != work.mainPath) return;
+                    rewritten = true;
+                    File.AppendAllText(prefabPath, "\n");
+                };
+
+                Application.logMessageReceived += collect;
+                EditorSceneManager.sceneOpened += rewrite;
+                try {
+                    PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true);
+                } finally {
+                    EditorSceneManager.sceneOpened -= rewrite;
+                    Application.logMessageReceived -= collect;
+                }
+
+                Assert.That(rewritten, Is.True, "main.unity was not opened again");
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(HashesOfCopy(), Is.EqualTo(copy));
+                Assert.That(errors, Has.Some.Matches<string>(m => m.StartsWith("The temporary copy is kept") && m.Contains(prefabPath)));
             }
         }
 

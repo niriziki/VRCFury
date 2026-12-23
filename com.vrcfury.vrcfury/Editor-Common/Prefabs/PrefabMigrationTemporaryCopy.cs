@@ -11,9 +11,9 @@ using VF.Utils;
 
 namespace VF.Prefabs {
     /**
-     * A copy of every file a migration rewrites, kept only while the run is going. A copy that is still there at the
-     * next editor load means the files on disk are not in a state anyone chose, but putting it back discards whatever
-     * was saved since, so that is only done after the user has been asked.
+     * A copy of every file a migration rewrites, kept only while the run is going. A list of copies without its end
+     * record means the files on disk are not in a state anyone chose, but putting them back discards whatever was
+     * saved since, so after the run is gone that is only done once the user has been asked.
      */
     internal static class PrefabMigrationTemporaryCopy {
         public const string Dir = "Library/SpsNdmf/MigrationTemporaryCopy";
@@ -171,6 +171,12 @@ namespace VF.Prefabs {
                 return false;
             }
             if (importFailed) return false;
+            var different = entries.Where(e => !Unchanged(FileUtil.GetPhysicalPath(e.assetPath), e)).Select(e => e.assetPath).ToList();
+            if (different.Count > 0) {
+                Debug.LogError("The temporary copy is kept, because these files do not match it after being put back:\n"
+                               + string.Join("\n", different));
+                return false;
+            }
             if (!allLoaded) {
                 Debug.LogError("The files were put back, but these scenes could not be loaded again:\n"
                                + string.Join("\n", load.Where(p => !SceneManager.GetSceneByPath(p).isLoaded)));

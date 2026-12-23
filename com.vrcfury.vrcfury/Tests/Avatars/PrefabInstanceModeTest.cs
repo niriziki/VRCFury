@@ -255,7 +255,7 @@ namespace VF.Tests {
         public void AllBlockedIsNotCalledUpToDate() {
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             try {
-                var outcome = new PrefabMigrationRun.Outcome { completed = true, leftOut = 1 };
+                var outcome = new PrefabMigrationRun.Outcome { completed = true };
                 outcome.blocked.Add("A.prefab/Socket");
                 outcome.skipped.Add("Packages/p/Socket");
                 outcome.broken.Add("B.prefab/Broken");

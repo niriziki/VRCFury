@@ -305,10 +305,10 @@ namespace VF.Prefabs {
                     ? SpsLocalization.Get("prefabMigration.result.rolledBack")
                     : SpsLocalization.Get("prefabMigration.restoreFailed", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir));
             }
-            if (outcome.written == 0 && outcome.leftOut == 0 && outcome.skipped.Count == 0) {
+            if (outcome.written == 0 && outcome.blocked.Count == 0 && outcome.skipped.Count == 0) {
                 return SpsLocalization.Get("prefabMigration.result.upToDate") + BrokenNote(outcome.broken);
             }
-            if (outcome.written == 0 && outcome.leftOut > 0) {
+            if (outcome.written == 0 && outcome.blocked.Count > 0) {
                 return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count)
                        + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
             }
