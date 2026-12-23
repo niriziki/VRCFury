@@ -396,6 +396,13 @@ namespace VfStubTests {
         }
 
         [Test]
+        public void TheTemporaryCopyHasItsOwnFolder() {
+            var type = Type.GetType("VF.Prefabs.PrefabMigrationTemporaryCopy, VRCFury-Editor-Common");
+            var dir = (string)type.GetField("Dir", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
+            Assert.That(dir, Is.EqualTo("Library/VfStub/MigrationTemporaryCopy"));
+        }
+
+        [Test]
         public void TheStubStampsItsOwnVersionOnSave() {
             var utils = Type.GetType("VF.VRCFPackageUtils, VRCFury-Editor-Avatars");
             var version = (string)utils.GetProperty("Version", BindingFlags.Static | BindingFlags.Public).GetValue(null);

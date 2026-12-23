@@ -24,8 +24,8 @@ namespace VF.Tests {
      */
     [Category("VRCFury")]
     public class PrefabMigrationFixtureTest {
-        private const string Marker = "ProjectSettings/SpsNdmfVerificationProject.txt";
-        private const string WorkDir = "Assets/SpsMigrationFixtureRun";
+        internal const string Marker = "ProjectSettings/SpsNdmfVerificationProject.txt";
+        internal const string WorkDir = "Assets/SpsMigrationFixtureRun";
 
         private class Outcome {
             public string failure;
@@ -36,11 +36,13 @@ namespace VF.Tests {
             public readonly List<string> actionOverrides = new List<string>();
             public readonly List<string> changedBySecondRun = new List<string>();
             public string listedScene;
+            public int actionsChecked;
+            public readonly List<string> actionEditNotReaching = new List<string>();
         }
 
         private static readonly Dictionary<string, Outcome> outcomes = new Dictionary<string, Outcome>();
 
-        private static string FixtureRoot() {
+        internal static string FixtureRoot() {
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PrefabMigration).Assembly);
             if (package == null) return null;
             var root = Path.Combine(Path.GetDirectoryName(package.resolvedPath) ?? "", "tools", "spsndmf", "migration-fixtures");
@@ -66,8 +68,7 @@ namespace VF.Tests {
                     outcome.failure = e.ToString();
                 } finally {
                     UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
-                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                    AssetDatabase.DeleteAsset(WorkDir);
+                    CleanUp();
                 }
             }
             Assert.That(outcome.failure, Is.Null, "the run itself failed");
@@ -103,6 +104,13 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(nameof(Versions))]
+        public void AnActionEditedInThePrefabReachesItsInstances(string version) {
+            var outcome = Get(version);
+            if (outcome.actionsChecked == 0) Assert.Ignore("The prefab's socket has no action");
+            Assert.That(outcome.actionEditNotReaching, Is.Empty);
+        }
+
+        [TestCaseSource(nameof(Versions))]
         public void ASecondRunChangesNothing(string version) {
             var outcome = Get(version);
             Assert.That(outcome.changedBySecondRun, Is.Empty);
@@ -114,7 +122,7 @@ namespace VF.Tests {
             Assert.That(outcome.listedScene, Is.EqualTo("listed, not loaded"));
         }
 
-        private static void Run(string version, Outcome outcome) {
+        internal static string CopyFixtures(string version) {
             if (AssetDatabase.IsValidFolder(WorkDir)) AssetDatabase.DeleteAsset(WorkDir);
             var dir = WorkDir + "/" + version;
             Directory.CreateDirectory(dir);
@@ -122,26 +130,44 @@ namespace VF.Tests {
                 File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
             }
             AssetDatabase.Refresh();
+            return dir;
+        }
 
-            var mainPath = dir + "/main.unity";
-            var listedPath = dir + "/listed.unity";
-            var prefabPaths = Directory.GetFiles(dir, "*.prefab").Select(p => p.Replace('\\', '/')).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        internal static void CleanUp() {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            AssetDatabase.DeleteAsset(WorkDir);
+        }
 
+        internal static List<string> PrefabPaths(string dir) {
+            return Directory.GetFiles(dir, "*.prefab").Select(p => p.Replace('\\', '/')).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        }
+
+        internal static bool SetUnlocked(bool value) {
             var mode = typeof(PrefabInstanceMode).GetProperty("instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.FlattenHierarchy).GetValue(null);
             var unlocked = typeof(PrefabInstanceMode).GetField("unlocked", BindingFlags.Instance | BindingFlags.NonPublic);
-            var wasUnlocked = unlocked.GetValue(mode);
-            unlocked.SetValue(mode, true);
+            var was = (bool)unlocked.GetValue(mode);
+            unlocked.SetValue(mode, value);
+            return was;
+        }
+
+        internal static string MigrateWholeProject() {
+            return PrefabMigration.Message(PrefabMigration.MigrateProject());
+        }
+
+        private static void Run(string version, Outcome outcome) {
+            var dir = CopyFixtures(version);
+            var mainPath = dir + "/main.unity";
+            var listedPath = dir + "/listed.unity";
+            var prefabPaths = PrefabPaths(dir);
+
+            var wasUnlocked = SetUnlocked(true);
             try {
                 EditorSceneManager.OpenScene(mainPath, OpenSceneMode.Single);
                 var listed = EditorSceneManager.OpenScene(listedPath, OpenSceneMode.Additive);
                 Record(outcome.expected, prefabPaths, upgraded: true);
                 EditorSceneManager.CloseScene(listed, false);
 
-                var migration = typeof(PrefabMigration);
-                var flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
-                var migrate = (Func<string>)Delegate.CreateDelegate(typeof(Func<string>), migration.GetMethod("Migrate", flags, null, Type.EmptyTypes, null));
-                var withScenes = migration.GetMethod("WithProjectScenesOpen", flags);
-                outcome.result = (string)withScenes.Invoke(null, new object[] { migrate });
+                outcome.result = MigrateWholeProject();
 
                 var after = SceneManager.GetSceneByPath(listedPath);
                 outcome.listedScene = !after.IsValid() ? "gone" : after.isLoaded ? "listed, loaded" : "listed, not loaded";
@@ -167,23 +193,76 @@ namespace VF.Tests {
                 EditorSceneManager.OpenScene(mainPath, OpenSceneMode.Single);
                 EditorSceneManager.CloseScene(EditorSceneManager.OpenScene(listedPath, OpenSceneMode.Additive), false);
                 var before = Hashes(dir);
-                withScenes.Invoke(null, new object[] { migrate });
+                MigrateWholeProject();
                 var again = Hashes(dir);
                 outcome.changedBySecondRun.AddRange(before.Keys.Where(file => again[file] != before[file]));
+
+                EditAnActionInThePrefab(outcome, dir + "/A.prefab", mainPath, listedPath, prefabPaths);
             } finally {
-                unlocked.SetValue(mode, wasUnlocked);
+                SetUnlocked(wasUnlocked);
             }
         }
 
-        private static void Reload(string mainPath, string listedPath, List<string> prefabPaths) {
+        internal const string FirstActionTarget = "activeActions.actions.Array.data[0].obj";
+
+        private static void EditAnActionInThePrefab(Outcome outcome, string prefabPath, string mainPath, string listedPath, List<string> prefabPaths) {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            var socket = AssetDatabase.LoadAllAssetsAtPath(prefabPath).OfType<VRCFuryHapticSocket>().FirstOrDefault();
+            if (socket == null) return;
+            GameObject newTarget;
+            using (var so = new SerializedObject(socket)) {
+                var prop = so.FindProperty(FirstActionTarget);
+                if (prop == null) return;
+                var current = prop.objectReferenceValue as GameObject;
+                newTarget = prefab.GetComponentsInChildren<Transform>(true)
+                    .Select(t => t.gameObject)
+                    .First(go => go != current);
+                prop.objectReferenceValue = newTarget;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            EditorUtility.SetDirty(socket);
+            PrefabUtility.SavePrefabAsset(prefab);
+            outcome.actionsChecked = 1;
+
+            Reload(mainPath, listedPath, prefabPaths);
+            var instances = 0;
+            foreach (var c in Components(new List<string>())) {
+                if (!(c.component is VRCFuryHapticSocket)) continue;
+                var end = c.component;
+                for (var s = PrefabUtility.GetCorrespondingObjectFromSource(end); s != null; s = PrefabUtility.GetCorrespondingObjectFromSource(end)) end = s;
+                if (end != AssetDatabase.LoadAllAssetsAtPath(prefabPath).OfType<VRCFuryHapticSocket>().First()) continue;
+                using (var so = new SerializedObject(c.component)) {
+                    var target = so.FindProperty(FirstActionTarget)?.objectReferenceValue;
+                    var reached = target != null && PrefabUtility.GetCorrespondingObjectFromOriginalSource(target) == newTarget;
+                    if (!reached) outcome.actionEditNotReaching.Add(c.key);
+                }
+                instances++;
+            }
+            if (instances == 0) outcome.actionEditNotReaching.Add("no instance of the prefab's socket in the scenes");
+        }
+
+        internal static void Reload(string mainPath, string listedPath, List<string> prefabPaths) {
             AssetDatabase.SaveAssets();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            foreach (var path in prefabPaths) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            ImportTogether(prefabPaths);
             EditorSceneManager.OpenScene(mainPath, OpenSceneMode.Single);
             EditorSceneManager.OpenScene(listedPath, OpenSceneMode.Additive);
         }
 
-        private static Dictionary<string, string> Hashes(string dir) {
+        /**
+         * Importing a prefab one at a time also re-imports what depends on it, and unity refuses that for a file it
+         * has not seen change yet.
+         */
+        internal static void ImportTogether(IEnumerable<string> paths) {
+            AssetDatabase.StartAssetEditing();
+            try {
+                foreach (var path in paths) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            } finally {
+                AssetDatabase.StopAssetEditing();
+            }
+        }
+
+        internal static Dictionary<string, string> Hashes(string dir) {
             using (var md5 = MD5.Create()) {
                 return Directory.GetFiles(dir)
                     .Where(file => !file.EndsWith(".meta"))
@@ -191,7 +270,7 @@ namespace VF.Tests {
             }
         }
 
-        private static IEnumerable<(string key, VRCFuryComponent component)> Components(List<string> prefabPaths) {
+        internal static IEnumerable<(string key, VRCFuryComponent component)> Components(List<string> prefabPaths) {
             foreach (var path in prefabPaths) {
                 foreach (var c in AssetDatabase.LoadAllAssetsAtPath(path).OfType<VRCFuryComponent>().Where(IsSps)) {
                     yield return (Path.GetFileName(path) + ": " + Where(c), c);
@@ -237,7 +316,7 @@ namespace VF.Tests {
             }
         }
 
-        private static string Describe(Object component) {
+        internal static string Describe(Object component) {
             var lines = new List<string>();
             using (var so = new SerializedObject(component)) {
                 var it = so.GetIterator();
@@ -262,7 +341,7 @@ namespace VF.Tests {
             return string.Join("\n", lines);
         }
 
-        private static string Difference(string expected, string actual) {
+        internal static string Difference(string expected, string actual) {
             if (actual == null) return "  the object is gone";
             var e = expected.Split('\n');
             var a = new HashSet<string>(actual.Split('\n'));

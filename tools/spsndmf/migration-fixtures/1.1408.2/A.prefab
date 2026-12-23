@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &3858518996753941
+--- !u!1 &1081028441390694594
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,7 +8,7 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 6281285353536153895}
+  - component: {fileID: 836637586612973232}
   m_Layer: 0
   m_Name: Target
   m_TagString: Untagged
@@ -16,22 +16,22 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &6281285353536153895
+--- !u!4 &836637586612973232
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3858518996753941}
+  m_GameObject: {fileID: 1081028441390694594}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1831176887123547531}
+  m_Father: {fileID: 887865420096800742}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &5652948037006910118
+--- !u!1 &2001964782275284712
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -39,98 +39,33 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 3141669998174136066}
-  - component: {fileID: 468086395338142883}
+  - component: {fileID: 887865420096800742}
   m_Layer: 0
-  m_Name: Socket
+  m_Name: A
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &3141669998174136066
+--- !u!4 &887865420096800742
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5652948037006910118}
+  m_GameObject: {fileID: 2001964782275284712}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1831176887123547531}
+  m_Children:
+  - {fileID: 5592811207257915467}
+  - {fileID: 7809832229099312564}
+  - {fileID: 836637586612973232}
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &468086395338142883
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5652948037006910118}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0c806746c82b481abfb479a6d82bbeca, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  version: 8
-  unityVersion: 2022.3.22f1
-  vrcfuryVersion: 1.1408.2
-  addLight: 3
-  name: fixture socket
-  oscId: 
-  enableHandTouchZone2: 0
-  length: 0
-  unitsInMeters: 1
-  addMenuItem: 1
-  menuIcon:
-    version: 1
-    fileID: 0
-    guid: 
-    id: 
-    objRef: {fileID: 0}
-  enableAuto: 1
-  position: {x: 0, y: 0, z: 0}
-  rotation: {x: 0, y: 0, z: 0}
-  depthActions2: []
-  activeActions:
-    actions:
-    - rid: 8056258476208029696
-  useHipAvoidance: 0
-  useSharedTag: 0
-  useLights: 1
-  overrideLegacySocketType: 0
-  legacySocketType: 0
-  useRadiusOffset: 0
-  overrideLegacyOffset: 1
-  legacyOffset: {x: 0, y: 0, z: 0.2}
-  tags:
-  - alpha
-  - beta
-  guidedPathStops: []
-  enablePlugLengthParameter: 0
-  plugLengthParameterName: 
-  enablePlugWidthParameter: 0
-  plugWidthParameterName: 
-  enableDepthAnimations: 0
-  depthActions: []
-  enableActiveAnimation: 1
-  references:
-    version: 2
-    RefIds:
-    - rid: 8056258476208029696
-      type: {class: ObjectToggleAction, ns: SpsNdmf.Model.StateAction, asm: SPSNDMF}
-      data:
-        version: 1
-        desktopActive: 0
-        androidActive: 0
-        localOnly: 0
-        remoteOnly: 0
-        obj: {fileID: 3858518996753941}
-        mode: 0
---- !u!1 &6199863023622170790
+--- !u!1 &5159438507293978012
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -138,8 +73,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 3047731773625596320}
-  - component: {fileID: 983351282168158413}
+  - component: {fileID: 7809832229099312564}
+  - component: {fileID: 3269321902850996360}
   m_Layer: 0
   m_Name: Plug
   m_TagString: Untagged
@@ -147,28 +82,28 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &3047731773625596320
+--- !u!4 &7809832229099312564
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6199863023622170790}
+  m_GameObject: {fileID: 5159438507293978012}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1831176887123547531}
+  m_Father: {fileID: 887865420096800742}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &983351282168158413
+--- !u!114 &3269321902850996360
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6199863023622170790}
+  m_GameObject: {fileID: 5159438507293978012}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 11198991502a48b2bc3c3894ff6fa046, type: 3}
@@ -237,7 +172,7 @@ MonoBehaviour:
   references:
     version: 2
     RefIds: []
---- !u!1 &9042907210689910479
+--- !u!1 &7307937662859885534
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -245,29 +180,94 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1831176887123547531}
+  - component: {fileID: 5592811207257915467}
+  - component: {fileID: 408792349710623193}
   m_Layer: 0
-  m_Name: A
+  m_Name: Socket
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &1831176887123547531
+--- !u!4 &5592811207257915467
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 9042907210689910479}
+  m_GameObject: {fileID: 7307937662859885534}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 3141669998174136066}
-  - {fileID: 3047731773625596320}
-  - {fileID: 6281285353536153895}
-  m_Father: {fileID: 0}
+  m_Children: []
+  m_Father: {fileID: 887865420096800742}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &408792349710623193
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7307937662859885534}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0c806746c82b481abfb479a6d82bbeca, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  version: 8
+  unityVersion: 2022.3.22f1
+  vrcfuryVersion: 1.1408.2
+  addLight: 3
+  name: fixture socket
+  oscId: 
+  enableHandTouchZone2: 0
+  length: 0
+  unitsInMeters: 1
+  addMenuItem: 1
+  menuIcon:
+    version: 1
+    fileID: 0
+    guid: 
+    id: 
+    objRef: {fileID: 0}
+  enableAuto: 1
+  position: {x: 0, y: 0, z: 0}
+  rotation: {x: 0, y: 0, z: 0}
+  depthActions2: []
+  activeActions:
+    actions:
+    - rid: 8056258484815265792
+  useHipAvoidance: 0
+  useSharedTag: 0
+  useLights: 1
+  overrideLegacySocketType: 0
+  legacySocketType: 0
+  useRadiusOffset: 0
+  overrideLegacyOffset: 1
+  legacyOffset: {x: 0, y: 0, z: 0.2}
+  tags:
+  - alpha
+  - beta
+  guidedPathStops: []
+  enablePlugLengthParameter: 0
+  plugLengthParameterName: 
+  enablePlugWidthParameter: 0
+  plugWidthParameterName: 
+  enableDepthAnimations: 0
+  depthActions: []
+  enableActiveAnimation: 1
+  references:
+    version: 2
+    RefIds:
+    - rid: 8056258484815265792
+      type: {class: ObjectToggleAction, ns: SpsNdmf.Model.StateAction, asm: SPSNDMF}
+      data:
+        version: 1
+        desktopActive: 0
+        androidActive: 0
+        localOnly: 0
+        remoteOnly: 0
+        obj: {fileID: 1081028441390694594}
+        mode: 0

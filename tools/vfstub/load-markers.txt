@@ -32,6 +32,7 @@ Editor-Common/Menu/SpsGizmoSelectedOnlyMenuItem.cs MenuItem 2
 Editor-Common/Prefabs/PrefabInstanceMode.cs FilePath 1
 Editor-Common/Prefabs/PrefabInstanceMode.cs AssetProcessor 1
 Editor-Common/Prefabs/PrefabMigration.cs MenuItem 4
+Editor-Common/Prefabs/PrefabMigrationTemporaryCopy.cs InitializeOnLoad 1
 Editor-Common/Utils/Controller/VFLayer.cs VFInit 1
 Editor-Common/Utils/DirtyUtils.cs VFInit 1
 Editor-Common/Utils/EditorChanges.cs VFInit 1

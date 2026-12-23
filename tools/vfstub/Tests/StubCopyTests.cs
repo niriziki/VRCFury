@@ -2,8 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
+using Nrzk.SpsMigrator.Convert;
 using Nrzk.SpsMigrator.Copy;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
 using VF.Component;
@@ -137,6 +140,95 @@ namespace VfStubTests {
             var back2 = NewObject("back2").AddComponent(componentType);
             StructuralFieldCopier.CopyFields(clone2, back2, ctx, "from2");
             Assert.That(StubTestUtil.Json(back2), Is.EqualTo(before), "second round trip changed the data");
+        }
+
+        private static Type SpsNdmfSocket => StubTestUtil.Twin(typeof(VF.Component.VRCFuryHapticSocket));
+        private static Type SpsNdmfPlug => StubTestUtil.Twin(typeof(VF.Component.VRCFuryHapticPlug));
+
+        private static List<FieldInfo> BoolFields(Type type) {
+            return StubTestUtil.SerializableFields(type).Where(f => f.FieldType == typeof(bool)).ToList();
+        }
+
+        private static void CallReset(Component c) {
+            for (var t = c.GetType(); t != null; t = t.BaseType) {
+                t.GetMethod("Reset", StubTestUtil.FieldFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null)?.Invoke(c, null);
+            }
+        }
+
+        private static List<FieldInfo> FlagsResetTurnsOn(Component c) {
+            var bools = BoolFields(c.GetType());
+            foreach (var f in bools) f.SetValue(c, false);
+            CallReset(c);
+            return bools.Where(f => (bool)f.GetValue(c)).ToList();
+        }
+
+        private static Dictionary<string, string> JsonByPath(Component c) {
+            return StubTestUtil.Json(c).Split('\n').ToDictionary(l => l.Substring(0, l.IndexOf('=')), l => l.Substring(l.IndexOf('=') + 1));
+        }
+
+        // The converter finds the already-migrated marks by calling Reset() and watching which booleans turn on.
+        // That is only sound while Reset() touches nothing else.
+        [Test]
+        public void ResetOnlyTurnsOnBooleans([Values(true, false)] bool socket) {
+            var c = NewObject("c").AddComponent(socket ? SpsNdmfSocket : SpsNdmfPlug);
+            var bools = BoolFields(c.GetType());
+            foreach (var f in bools) f.SetValue(c, false);
+            var before = JsonByPath(c);
+            CallReset(c);
+            var after = JsonByPath(c);
+            var boolNames = new HashSet<string>(bools.Select(f => f.Name));
+            var changed = after.Keys.Where(k => before[k] != after[k]).ToList();
+            Assert.That(changed.Where(k => !boolNames.Contains(k)), Is.Empty, "Reset() changed something other than a boolean");
+
+            foreach (var f in bools) f.SetValue(c, true);
+            var allOn = JsonByPath(c);
+            CallReset(c);
+            var afterAllOn = JsonByPath(c);
+            Assert.That(afterAllOn.Keys.Where(k => allOn[k] != afterAllOn[k]), Is.Empty, "Reset() turned a boolean off");
+        }
+
+        [Test]
+        public void AFlagTheSourceNeverHadIsLeftUnset() {
+            var probe = NewObject("probe").AddComponent(SpsNdmfSocket);
+            var marks = FlagsResetTurnsOn(probe);
+            Assert.That(marks, Is.Not.Empty, "Reset() marks nothing, so there is nothing to clear");
+
+            var older = NewObject("older").AddComponent(SpsNdmfSocket);
+            PlugSocketConverter.ClearResetFlagsMissingFrom(older, typeof(Transform));
+            foreach (var m in marks) Assert.That((bool)m.GetValue(older), Is.False, m.Name);
+
+            var same = NewObject("same").AddComponent(SpsNdmfSocket);
+            PlugSocketConverter.ClearResetFlagsMissingFrom(same, typeof(VF.Component.VRCFuryHapticSocket));
+            foreach (var m in marks) Assert.That((bool)m.GetValue(same), Is.True, m.Name);
+        }
+
+        private class SourceWithUncopiedFields {
+            [NonSerialized] public bool offsetsInLocalUnits;
+            [NonSerialized] public bool tagsUpgradedToChannels;
+        }
+
+        [Test]
+        public void AFieldTheCopierWouldNotCopyDoesNotCountAsTheSourceHavingTheMark() {
+            var probe = NewObject("probe").AddComponent(SpsNdmfSocket);
+            var marks = FlagsResetTurnsOn(probe).Where(m => typeof(SourceWithUncopiedFields).GetField(m.Name) != null).ToList();
+            Assert.That(marks, Is.Not.Empty, "no mark Reset() sets is declared by the test type");
+
+            var socket = NewObject("socket").AddComponent(SpsNdmfSocket);
+            PlugSocketConverter.ClearResetFlagsMissingFrom(socket, typeof(SourceWithUncopiedFields));
+            foreach (var m in marks) Assert.That((bool)m.GetValue(socket), Is.False, m.Name);
+        }
+
+        [Test]
+        public void LegacyDataFromAnOlderSourceIsStillMigrated() {
+            var socket = NewObject("socket").AddComponent(SpsNdmfSocket);
+            PlugSocketConverter.ClearResetFlagsMissingFrom(socket, typeof(Transform));
+            var so = new SerializedObject(socket);
+            so.FindProperty("legacyOffset.z").floatValue = 0.7f;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            StubTestUtil.UpgradeSpsNdmf(socket);
+
+            Assert.That(new SerializedObject(socket).FindProperty("legacyOffsetLocal.z").floatValue, Is.EqualTo(0.7f).Within(1e-5f));
         }
 
         // Showing a component upgrades legacy data in place and lets the editors normalize it. The stub does this
