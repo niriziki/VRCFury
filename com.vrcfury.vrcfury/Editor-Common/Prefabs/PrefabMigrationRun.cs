@@ -110,8 +110,11 @@ namespace VF.Prefabs {
                     outcome.written = survey.items.Count;
                     probe?.Invoke(Stage.Written);
                     PrefabMigration.Progress(1, "progress.saving");
-                    Save(files);
+                    foreach (var file in files.Where(f => !f.EndsWith(".unity"))) {
+                        AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(file));
+                    }
                 });
+                SaveScenes(files);
                 probe?.Invoke(Stage.Saved);
                 PrefabMigration.Progress(1, "progress.verifying");
                 foreach (var file in files.Where(f => !f.EndsWith(".unity"))) {
@@ -152,12 +155,11 @@ namespace VF.Prefabs {
         /**
          * Saving anything beyond the files the run rewrites would put the user's other unsaved work on disk, where
          * putting the files back cannot reach it. Saving a scene also saves every dirty asset, so the other assets
-         * do not count as dirty while the scenes are saved.
+         * do not count as dirty while the scenes are saved. The scenes are saved outside asset editing: unity takes a
+         * scene saved while asset editing is held open for one that changed behind its back, and asks the user
+         * whether to reload it.
          */
-        private static void Save(List<string> files) {
-            foreach (var file in files.Where(f => !f.EndsWith(".unity"))) {
-                AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(file));
-            }
+        private static void SaveScenes(List<string> files) {
             var others = Resources.FindObjectsOfTypeAll<Object>()
                 .Where(o => EditorUtility.IsDirty(o) && EditorUtility.IsPersistent(o) && !files.Contains(AssetDatabase.GetAssetPath(o)))
                 .ToList();
