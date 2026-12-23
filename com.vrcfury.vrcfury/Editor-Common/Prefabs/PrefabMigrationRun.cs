@@ -26,8 +26,7 @@ namespace VF.Prefabs {
             public GameObject scratch;
             public bool isInstance;
             public bool migrate;
-
-            public VRCFuryComponent Planned => migrate ? upgraded : target;
+            public bool ownActions;
         }
 
         internal class Survey : IDisposable {
@@ -174,7 +173,7 @@ namespace VF.Prefabs {
                     throw new InvalidOperationException("Could not find this component again by its id: " + Where(target));
                 }
                 var isItem = i < survey.items.Count;
-                var value = isItem ? survey.items[i].Planned : target;
+                var value = isItem ? survey.items[i].upgraded : target;
                 return new Expected {
                     id = ids[i],
                     where = Where(target),
@@ -323,8 +322,9 @@ namespace VF.Prefabs {
                     }
                 }
 
-                foreach (var target in toMigrate) {
-                    PrefabMigration.Progress(0.4f + items.Count / (float)toMigrate.Count * 0.3f, "progress.planning");
+                var targets = toMigrate.Concat(upToDate.Where(c => IsWritable(c) && HasSourceIn(c, toMigrate))).ToList();
+                foreach (var target in targets) {
+                    PrefabMigration.Progress(0.4f + items.Count / (float)targets.Count * 0.3f, "progress.planning");
                     GameObject scratch = null;
                     VRCFuryComponent upgraded = null;
                     try {
@@ -339,18 +339,15 @@ namespace VF.Prefabs {
                         upgraded = upgraded,
                         scratch = scratch,
                         isInstance = PrefabUtility.IsPartOfPrefabInstance(target),
-                        migrate = true
+                        migrate = toMigrate.Contains(target)
                     });
-                }
-                foreach (var target in upToDate.Where(c => IsWritable(c) && HasSourceIn(c, toMigrate))) {
-                    items.Add(new Item { target = target, isInstance = true });
                 }
 
                 var itemByTarget = new Dictionary<VRCFuryComponent, Item>();
                 foreach (var item in items) itemByTarget[item.target] = item;
 
                 foreach (var item in items.Where(p => p.isInstance)) {
-                    if (item.migrate && (item.upgraded == null || item.scratch.GetComponents<VRCFuryComponent>().Length != 1)) {
+                    if (item.upgraded == null || item.scratch.GetComponents<VRCFuryComponent>().Length != 1) {
                         blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
                         blockedGroups.Add(MigrationGroupKey(item.target));
@@ -358,18 +355,14 @@ namespace VF.Prefabs {
                     }
                     var source = GetSource(item.target);
                     if (source == null) continue;
-                    var sourceState = itemByTarget.TryGetValue(source, out var sourceItem) ? sourceItem.Planned : source;
+                    var sourceState = itemByTarget.TryGetValue(source, out var sourceItem) ? sourceItem.upgraded : source;
                     if (sourceState == null) {
                         blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
                         blockedGroups.Add(MigrationGroupKey(item.target));
                         continue;
                     }
-                    if (ManagedReferencesDiffer(item.Planned, sourceState)) {
-                        blocked.Add($"{Where(item.target)}: "
-                                    + SpsLocalization.Get("prefabMigration.blocked.managedReference"));
-                        blockedGroups.Add(MigrationGroupKey(item.target));
-                    }
+                    item.ownActions = ActionsDiffer(item.target, item.upgraded, sourceState);
                 }
 
                 /*
@@ -444,12 +437,12 @@ namespace VF.Prefabs {
             var written = 0;
             foreach (var item in items.OrderBy(i => SourceDepth(i.target))) {
                 PrefabMigration.Progress(0.7f + written++ / (float)items.Count * 0.3f, "progress.writing");
-                if (item.migrate) {
+                if (item.migrate || item.ownActions) {
                     if (item.isInstance) UnitySerializationUtils.CloneSerializable(item.upgraded, item.target);
                     else IUpgradeableUtility.UpgradeRecursive(item.target);
                 }
                 if (item.target != null) item.target.Dirty();
-                if (item.isInstance && item.target != null) DropActionOverrides(item.target);
+                if (item.isInstance && !item.ownActions && item.target != null) DropActionOverrides(item.target);
             }
         }
 
@@ -495,33 +488,70 @@ namespace VF.Prefabs {
         }
 
         /**
-         * Unity has no way to express a [SerializeReference] value as a prefab override, so if the instance and its
-         * source do not agree on one after migrating, the instance's version cannot be stored anywhere.
+         * Whether the actions the instance is meant to have are other than those it gets from its source. If so it is
+         * given all of them as its own: an override that points at an action of the source leaves the instance
+         * unreadable once that action is deleted from the source.
          */
-        private static bool ManagedReferencesDiffer(Object a, Object b) {
-            var soA = new SerializedObject(a);
-            var soB = new SerializedObject(b);
-            var pathsA = ManagedReferencePaths(soA);
-            var pathsB = ManagedReferencePaths(soB);
-            if (!pathsA.SetEquals(pathsB)) return true;
-            return pathsA.Any(path => ValueDiffers(soA.FindProperty(path), soB.FindProperty(path)));
+        internal static bool ActionsDiffer(VRCFuryComponent target, Object planned, Object sourceState) {
+            using (var instance = new SerializedObject(planned))
+            using (var source = new SerializedObject(sourceState)) {
+                var paths = ManagedReferencePaths(instance);
+                return !paths.SetEquals(ManagedReferencePaths(source))
+                       || paths.Any(path => ValueDiffers(target, instance.FindProperty(path), source.FindProperty(path)));
+            }
         }
 
         /**
          * An action that points at another object of the same prefab holds the instance's copy of that object on
-         * the instance and the asset's on the source. That is the same value, and unity stores no override for it.
+         * the instance and the asset's on the source, and nothing if the instance has deleted its copy. That is the
+         * same value, and unity stores no override for it.
          */
-        private static bool ValueDiffers(SerializedProperty instance, SerializedProperty source) {
+        private static bool ValueDiffers(VRCFuryComponent target, SerializedProperty instance, SerializedProperty source) {
             if (SerializedProperty.DataEquals(instance, source)) return false;
+            if (IsIdOfReference(instance)) {
+                return Referenced(Sibling(instance, "objRef")) == null && Referenced(Sibling(source, "objRef")) == null;
+            }
             if (instance.propertyType == SerializedPropertyType.ObjectReference) {
-                var target = instance.objectReferenceValue;
-                var targetSource = target == null ? null : GetSource(target);
-                return targetSource == null || targetSource != source.objectReferenceValue;
+                var own = Referenced(instance);
+                var inherited = Referenced(source);
+                if (own == inherited) return false;
+                if (own != null) return inherited == null || GetSource(own) != inherited;
+                return !IsInsidePrefab(inherited) || CounterpartExists(target, inherited);
             }
             if (instance.propertyType == SerializedPropertyType.ManagedReference
                 && instance.managedReferenceFullTypename != source.managedReferenceFullTypename) return true;
             // Whatever differs inside a compound value is found again on one of its own paths.
             return instance.propertyType == SerializedPropertyType.String || !instance.hasChildren;
+        }
+
+        private static bool IsInsidePrefab(Object o) {
+            return (o is GameObject || o is UnityEngine.Component) && PrefabUtility.IsPartOfPrefabAsset(o);
+        }
+
+        private static bool CounterpartExists(VRCFuryComponent target, Object source) {
+            var root = PrefabUtility.GetOutermostPrefabInstanceRoot(target);
+            return root != null && root.GetComponentsInChildren<Transform>(true)
+                .SelectMany(t => t.GetComponents<UnityEngine.Component>().Where(c => c != null).Cast<Object>().Append(t.gameObject))
+                .Any(o => GetSource(o) == source);
+        }
+
+        /**
+         * A GuidWrapper keeps an id next to its reference, which holds the path of the asset. Upstream makes the id from
+         * the reference, or the reference from the id when there is none. So the asset is the value: the id differs for
+         * the same asset once the asset has been moved.
+         */
+        private static bool IsIdOfReference(SerializedProperty prop) {
+            return prop.propertyType == SerializedPropertyType.String && prop.name == "id" && Sibling(prop, "objRef") != null;
+        }
+
+        private static Object Referenced(SerializedProperty prop) {
+            if (prop.objectReferenceValue != null || prop.name != "objRef") return prop.objectReferenceValue;
+            var id = Sibling(prop, "id")?.stringValue;
+            return string.IsNullOrEmpty(id) ? null : VrcfObjectId.IdToObject<Object>(id);
+        }
+
+        private static SerializedProperty Sibling(SerializedProperty prop, string name) {
+            return prop.serializedObject.FindProperty(prop.propertyPath.Substring(0, prop.propertyPath.Length - prop.name.Length) + name);
         }
 
         /**
@@ -565,10 +595,11 @@ namespace VF.Prefabs {
                         enter = false;
                         continue;
                     }
+                    if (IsIdOfReference(it) && Referenced(Sibling(it, "objRef")) != null) continue;
                     if (it.propertyType == SerializedPropertyType.ManagedReference) {
                         lines.Add(it.propertyPath + " = <" + it.managedReferenceFullTypename + ">");
                     } else if (it.propertyType == SerializedPropertyType.ObjectReference) {
-                        lines.Add(it.propertyPath + " = " + Identity(it.objectReferenceValue));
+                        lines.Add(it.propertyPath + " = " + Identity(Referenced(it)));
                     } else if (it.propertyType == SerializedPropertyType.String || !it.hasChildren) {
                         lines.Add(it.propertyPath + " = " + Text(it.boxedValue));
                     }

@@ -59,7 +59,7 @@ namespace VF.Tests {
                     .SelectMany(root => root.GetComponentsInChildren<VRCFuryHapticSocket>(true))
                     .First(s => PrefabUtility.GetCorrespondingObjectFromSource(s) == Socket(sourcePath));
                 var instanceName = PrefabUtility.GetOutermostPrefabInstanceRoot(instance).name;
-                OverrideTheFirstAction(instance);
+                Break(instance);
                 EditorSceneManager.SaveScene(instance.gameObject.scene);
 
                 Fixtures.Reload(mainPath, listedPath, prefabPaths);
@@ -82,14 +82,14 @@ namespace VF.Tests {
                 Fixtures.Reload(mainPath, listedPath, prefabPaths);
                 var after = OwingInTheMigrationGroupOf(prefabPaths, sourcePath).ToList();
                 var hashesAfter = Fixtures.Hashes(dir);
-                var reason = SpsLocalization.Get("prefabMigration.blocked.managedReference");
+                var reason = SpsLocalization.Get("prefabMigration.blocked.broken");
                 var loose = SceneManager.GetSceneByPath(mainPath).GetRootGameObjects()
                     .First(go => go.name == "Loose")
                     .GetComponent<VRCFuryHapticSocket>();
 
                 Assert.That(
                     logs.SelectMany(l => l.Split('\n')).Any(line => line.Contains(instanceName + "/") && line.Contains(reason)),
-                    "the instance was not refused for its action\n" + string.Join("\n", logs.Where(l => l.Contains(reason))));
+                    "the instance was not named\n" + string.Join("\n", logs.Where(l => l.Contains(reason))));
                 Assert.That(before, Is.Not.Empty);
                 Assert.That(
                     prefabPaths.Select(Path.GetFileName).Where(file => hashesAfter[file] != hashes[file]),
@@ -117,30 +117,29 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
-        public void RevertingTheOverridesOfABlockedInstanceLetsItsGroupMigrate(string version) {
+        public void AnInstanceWithOtherActionsThanItsSourceKeepsThem(string version) {
             using (var work = Prepare(version)) {
                 var sourcePath = work.dir + "/A.prefab";
                 OverrideTheFirstAction(InstanceOf(work, sourcePath));
                 EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
                 Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
-                var blockedBefore = -1;
-                PrefabMigration.MigrateProject(confirm: survey => {
-                    blockedBefore = survey.blocked.Count;
-                    return false;
-                });
-                Assert.That(blockedBefore, Is.GreaterThan(0), "the overridden action did not block the instance");
-
-                PrefabUtility.RevertObjectOverride(InstanceOf(work, sourcePath), InteractionMode.AutomatedAction);
-                EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
-                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
-                var hashes = Fixtures.Hashes(work.dir);
+                var target = FirstActionTarget(InstanceOf(work, sourcePath)).name;
+                Assert.That(target, Is.Not.EqualTo(FirstActionTarget(Socket(sourcePath)).name), "the instance has the action of its source");
 
                 var outcome = PrefabMigration.MigrateProject();
 
                 Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
                 Assert.That(outcome.blocked, Is.Empty);
-                Assert.That(outcome.leftOut, Is.EqualTo(0));
-                Assert.That(Fixtures.Hashes(work.dir)["A.prefab"], Is.Not.EqualTo(hashes["A.prefab"]), "A.prefab was not migrated");
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(FirstActionTarget(InstanceOf(work, sourcePath)).name, Is.EqualTo(target));
+
+                using (var so = new SerializedObject(Socket(sourcePath))) {
+                    so.FindProperty("activeActions.actions").ClearArray();
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
+                PrefabUtility.SavePrefabAsset(AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(InstanceOf(work, sourcePath).IsBroken(), Is.False, "broken once its source lost the action");
             }
         }
 
@@ -382,7 +381,7 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
-        public void ALooseActionTargetThatTheSourceDoesNotHaveBlocksTheGroup(string version) {
+        public void ALooseActionTargetThatTheSourceDoesNotHaveIsKept(string version) {
             using (var work = Prepare(version)) {
                 var sourcePath = work.dir + "/A.prefab";
                 SetTheFirstActionTarget(Socket(sourcePath), null);
@@ -396,25 +395,46 @@ namespace VF.Tests {
                 Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
                 Assert.That(FirstActionTarget(Socket(sourcePath)), Is.Null, "the source has a target");
                 Assert.That(FirstActionTarget(InstanceOf(work, sourcePath)), Is.Not.Null.And.Property("name").EqualTo("Loose Target"));
-                var instanceName = PrefabUtility.GetOutermostPrefabInstanceRoot(InstanceOf(work, sourcePath)).name;
-                var before = OwingInTheMigrationGroupOf(work.prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component));
-                var hashes = Fixtures.Hashes(work.dir);
 
                 var outcome = PrefabMigration.MigrateProject();
 
                 Assert.That(outcome.completed, Is.True, "restored: " + outcome.restored + "\n" + outcome.error + "\n" + string.Join("\n", outcome.mismatched));
-                var reason = SpsLocalization.Get("prefabMigration.blocked.managedReference");
-                Assert.That(outcome.blocked.Any(line => line.Contains(instanceName + "/") && line.Contains(reason)), Is.True,
-                    "the instance was not refused for its action\n" + string.Join("\n", outcome.blocked));
-                Assert.That(outcome.leftOut, Is.EqualTo(before.Count));
+                Assert.That(outcome.blocked, Is.Empty);
                 Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
-                var hashesAfter = Fixtures.Hashes(work.dir);
-                Assert.That(
-                    work.prefabPaths.Select(Path.GetFileName).Where(file => hashesAfter[file] != hashes[file]),
-                    Is.Empty, "prefab files changed");
-                Assert.That(
-                    OwingInTheMigrationGroupOf(work.prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component)),
-                    Is.EquivalentTo(before), "components of the migration group");
+                Assert.That(PrefabInstanceMode.IsUpToDate(InstanceOf(work, sourcePath)), Is.True, "the instance was not migrated");
+                Assert.That(FirstActionTarget(Socket(sourcePath)), Is.Null, "the source got a target");
+                Assert.That(FirstActionTarget(InstanceOf(work, sourcePath)), Is.Not.Null.And.Property("name").EqualTo("Loose Target"));
+            }
+        }
+
+        /**
+         * A reference to an asset also keeps the path of the asset. Upgrading writes the present path into the source,
+         * while an instance that is already up to date still holds the one from before the asset was moved.
+         */
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AMovedClipIsNotAnotherAction(string version) {
+            using (var work = Prepare(version)) {
+                var sourcePath = work.dir + "/A.prefab";
+                var clip = new AnimationClip();
+                AssetDatabase.CreateAsset(clip, work.dir + "/clip.anim");
+                var source = Socket(sourcePath);
+                source.activeActions.actions.Add(new VF.Model.StateAction.AnimationClipAction { clip = clip });
+                EditorUtility.SetDirty(source);
+                PrefabUtility.SavePrefabAsset(AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                MigrateAnInstanceOnItsOwn(work, sourcePath);
+                Assert.That(AssetDatabase.MoveAsset(work.dir + "/clip.anim", work.dir + "/moved.anim"), Is.Empty);
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+
+                var outcome = PrefabMigration.MigrateProject();
+
+                Assert.That(outcome.blocked, Is.Empty);
+                Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.True, "the source was not migrated");
+                var action = InstanceOf(work, sourcePath).activeActions.actions.OfType<VF.Model.StateAction.AnimationClipAction>().Single();
+                Assert.That(AssetDatabase.GetAssetPath(action.clip.objRef), Is.EqualTo(work.dir + "/moved.anim"));
+                Assert.That(ActionOverrides(InstanceOf(work, sourcePath)), Is.Empty, "cut off from the actions of its source");
             }
         }
 
@@ -440,10 +460,7 @@ namespace VF.Tests {
                 var sourcePath = work.dir + "/A.prefab";
                 var instance = InstanceOf(work, sourcePath);
                 var instanceName = PrefabUtility.GetOutermostPrefabInstanceRoot(instance).name;
-                using (var so = new SerializedObject(instance)) {
-                    so.FindProperty("version").intValue = 999999;
-                    so.ApplyModifiedPropertiesWithoutUndo();
-                }
+                Break(instance);
                 EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
                 Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
                 Assert.That(InstanceOf(work, sourcePath).IsBroken(), Is.True, "the instance does not count as broken");
@@ -1738,7 +1755,7 @@ namespace VF.Tests {
                 .First(s => PrefabUtility.GetCorrespondingObjectFromSource(s) == Socket(sourcePath));
         }
 
-        /** Aims the instance's first action at another object of the instance, which unity cannot store as an override. */
+        /** Aims the instance's first action at another object of the instance. */
         private static void OverrideTheFirstAction(VRCFuryHapticSocket instance) {
             var current = FirstActionTarget(instance);
             SetTheFirstActionTarget(instance, PrefabUtility.GetOutermostPrefabInstanceRoot(instance)
@@ -1775,11 +1792,20 @@ namespace VF.Tests {
             }
         }
 
+        /** Makes it one that a newer version saved. */
+        private static void Break(VRCFuryComponent component) {
+            using (var so = new SerializedObject(component)) {
+                so.FindProperty("version").intValue = 999999;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
         /** The components a blocked migration group leaves out: those of the group that owe a migration, plugs included. */
         private static IEnumerable<(string key, VRCFuryComponent component)> OwingInTheMigrationGroupOf(List<string> prefabPaths, string sourcePath) {
             var groupKey = PrefabMigrationRun.MigrationGroupKey(Socket(sourcePath));
             return Fixtures.Components(prefabPaths)
-                .Where(c => Equals(PrefabMigrationRun.MigrationGroupKey(c.component), groupKey) && !PrefabInstanceMode.IsUpToDate(c.component));
+                .Where(c => Equals(PrefabMigrationRun.MigrationGroupKey(c.component), groupKey)
+                            && !c.component.IsBroken() && !PrefabInstanceMode.IsUpToDate(c.component));
         }
     }
 }
