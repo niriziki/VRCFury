@@ -1170,6 +1170,7 @@ namespace VF.Tests {
                 var setup = EditorSceneManager.GetSceneManagerSetup();
                 PrefabMigrationTemporaryCopy.Create(work.assetPaths);
                 work.lockedFile = Path.Combine(work.dir, Path.GetFileName(work.assetPaths[0]));
+                File.AppendAllText(work.lockedFile, "\n");
                 File.SetAttributes(work.lockedFile, FileAttributes.ReadOnly);
 
                 Application.logMessageReceived += collect;
@@ -1189,6 +1190,26 @@ namespace VF.Tests {
                 Assert.That(
                     after.Select(s => (s.path, s.isLoaded, s.isActive)),
                     Is.EqualTo(setup.Select(s => (s.path, s.isLoaded, s.isActive))));
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AnUnchangedFileThatCannotBeWrittenDoesNotStopThePutBack(string version) {
+            using (var work = Prepare(version)) {
+                var changed = work.dir + "/A.prefab";
+                var unchanged = work.dir + "/A Variant.prefab";
+                PrefabMigrationTemporaryCopy.Create(new[] { changed, unchanged });
+                File.AppendAllText(changed, "\n");
+
+                bool restored;
+                using (new FileStream(unchanged, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                    restored = PrefabMigrationTemporaryCopy.Restore(null);
+                }
+
+                Assert.That(restored, Is.True);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
             }
         }
 

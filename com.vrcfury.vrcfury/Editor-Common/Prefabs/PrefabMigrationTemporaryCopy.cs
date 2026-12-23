@@ -78,6 +78,19 @@ namespace VF.Prefabs {
             }
         }
 
+        private static bool SameContent(string file, Entry entry) {
+            return new FileInfo(file).Length == entry.length && Hash(file) == entry.hash;
+        }
+
+        /** A file that cannot be read counts as changed, so that copying over it is still attempted. */
+        private static bool Unchanged(string file, Entry entry) {
+            try {
+                return SameContent(file, entry);
+            } catch (Exception) {
+                return false;
+            }
+        }
+
         internal static List<string> HeldAssetPaths() {
             return Entries().Select(e => e.assetPath).ToList();
         }
@@ -86,7 +99,7 @@ namespace VF.Prefabs {
             List<Entry> entries;
             try {
                 entries = Entries();
-                var damaged = entries.Where(e => !File.Exists(e.copy) || new FileInfo(e.copy).Length != e.length || Hash(e.copy) != e.hash)
+                var damaged = entries.Where(e => !File.Exists(e.copy) || !SameContent(e.copy, e))
                     .Select(e => e.copy + " (" + e.assetPath + ")")
                     .ToList();
                 if (entries.Count == 0 || damaged.Count > 0) {
@@ -110,22 +123,24 @@ namespace VF.Prefabs {
                     switched = true;
                 }
 
-                var copied = new List<string>();
+                var putBack = new List<string>();
                 var importFailed = false;
                 try {
                     foreach (var entry in entries) {
-                        File.Copy(entry.copy, FileUtil.GetPhysicalPath(entry.assetPath), true);
-                        copied.Add(entry.assetPath);
+                        var file = FileUtil.GetPhysicalPath(entry.assetPath);
+                        if (!Unchanged(file, entry)) File.Copy(entry.copy, file, true);
+                        putBack.Add(entry.assetPath);
                     }
                 } finally {
                     /*
                      * Importing a source also re-imports what depends on it, and unity refuses that for a file it has
-                     * not seen change yet, so all of them are handed over in one batch. Files already copied when one
-                     * fails are handed over too, or memory would keep migrated objects over the files put back.
+                     * not seen change yet, so all of them are handed over in one batch. Files already put back when one
+                     * fails are handed over too, or memory would keep migrated objects over them. So are unchanged
+                     * files, since memory may hold a migrated object over one.
                      */
                     try {
                         VRCFuryAssetDatabase.WithAssetEditing(() => {
-                            foreach (var assetPath in copied) {
+                            foreach (var assetPath in putBack) {
                                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
                             }
                         });
