@@ -63,7 +63,7 @@ namespace VF.Tests {
                 EditorSceneManager.SaveScene(instance.gameObject.scene);
 
                 Fixtures.Reload(mainPath, listedPath, prefabPaths);
-                var before = WithOriginalSource(prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component));
+                var before = OwingInTheMigrationGroupOf(prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component));
                 var hashes = Fixtures.Hashes(dir);
                 var rest = Fixtures.Components(prefabPaths).Select(c => c.component)
                     .Where(c => !PrefabInstanceMode.IsUpToDate(c) && !Equals(PrefabMigrationRun.MigrationGroupKey(c), groupKey))
@@ -80,7 +80,7 @@ namespace VF.Tests {
                 }));
 
                 Fixtures.Reload(mainPath, listedPath, prefabPaths);
-                var after = WithOriginalSource(prefabPaths, sourcePath).ToList();
+                var after = OwingInTheMigrationGroupOf(prefabPaths, sourcePath).ToList();
                 var hashesAfter = Fixtures.Hashes(dir);
                 var reason = SpsLocalization.Get("prefabMigration.blocked.managedReference");
                 var loose = SceneManager.GetSceneByPath(mainPath).GetRootGameObjects()
@@ -94,14 +94,11 @@ namespace VF.Tests {
                 Assert.That(
                     prefabPaths.Select(Path.GetFileName).Where(file => hashesAfter[file] != hashes[file]),
                     Is.Empty, "prefab files changed");
-                Assert.That(after.Select(c => c.key), Is.EquivalentTo(before.Keys));
+                Assert.That(after.Select(c => c.key), Is.EquivalentTo(before.Keys), "components of the migration group that owe a migration");
                 Assert.That(
                     after.Where(c => before.TryGetValue(c.key, out var was) && Fixtures.Describe(c.component) != was)
                         .Select(c => c.key),
                     Is.Empty, "values changed");
-                Assert.That(
-                    after.Where(c => PrefabInstanceMode.IsUpToDate(c.component)).Select(c => c.key),
-                    Is.Empty, "components of the migration group marked up to date");
                 Assert.That(PrefabInstanceMode.IsUpToDate(loose), Is.True, "the socket outside the migration group was not migrated\n" + result);
                 Assert.That(result, Does.Contain(SpsLocalization.Get("prefabMigration.result.blocked", before.Count)));
                 Assert.That(preview, Is.EqualTo(
@@ -730,8 +727,8 @@ namespace VF.Tests {
             try {
                 var dir = Fixtures.CopyFixtures(version);
                 var (scenePath, variantPath) = AnInstanceAddedUnderAnotherInstance(dir);
-                var old = !PrefabInstanceMode.IsUpToDate(Socket(dir + "/A.prefab"));
-                if (version == "1.1408.2") Assert.That(old, Is.True, "the old data is already up to date");
+                var oldOffset = version == "1.1408.2";
+                if (oldOffset) Assert.That(PrefabInstanceMode.IsUpToDate(Socket(dir + "/A.prefab")), Is.False, "the old data is already up to date");
                 EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
                 var expected = AddedSockets(scenePath, variantPath).ToDictionary(p => p.Key, p => {
                     GameObject scratch = null;
@@ -749,7 +746,7 @@ namespace VF.Tests {
                 Fixtures.ImportTogether(Fixtures.PrefabPaths(dir));
                 EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
                 foreach (var (key, socket) in AddedSockets(scenePath, variantPath).Select(p => (p.Key, p.Value))) {
-                    if (old) Assert.That(expected[key], Does.Contain("legacyOffsetLocal.z = 0.7"), key);
+                    if (oldOffset) Assert.That(expected[key], Does.Contain("legacyOffsetLocal.z = 0.7"), key);
                     Assert.That(expected[key], Does.Contain("tags.Array.data[0] = added"), key);
                     var now = Fixtures.Describe(socket);
                     Assert.That(now, Is.EqualTo(expected[key]), key + "\n" + Fixtures.Difference(expected[key], now));
@@ -1237,10 +1234,11 @@ namespace VF.Tests {
             }
         }
 
-        private static IEnumerable<(string key, VRCFuryComponent component)> WithOriginalSource(List<string> prefabPaths, string sourcePath) {
-            var originalSource = Socket(sourcePath);
+        /** The components a blocked migration group leaves out: those of the group that owe a migration, plugs included. */
+        private static IEnumerable<(string key, VRCFuryComponent component)> OwingInTheMigrationGroupOf(List<string> prefabPaths, string sourcePath) {
+            var groupKey = PrefabMigrationRun.MigrationGroupKey(Socket(sourcePath));
             return Fixtures.Components(prefabPaths)
-                .Where(c => c.component == originalSource || PrefabUtility.GetCorrespondingObjectFromOriginalSource(c.component) == originalSource);
+                .Where(c => Equals(PrefabMigrationRun.MigrationGroupKey(c.component), groupKey) && !PrefabInstanceMode.IsUpToDate(c.component));
         }
     }
 }
