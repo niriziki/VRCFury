@@ -293,7 +293,7 @@ namespace VF.Prefabs {
                 "prefabMigration.preview",
                 files.Count(f => f.EndsWith(".prefab")),
                 files.Count(f => f.EndsWith(".unity")),
-                survey.items.Count);
+                survey.Migrating);
             if (survey.leftOut > 0) text += "\n\n" + SpsLocalization.Get("prefabMigration.preview.blocked", survey.leftOut);
             return text;
         }
@@ -305,16 +305,16 @@ namespace VF.Prefabs {
                     ? SpsLocalization.Get("prefabMigration.result.rolledBack")
                     : SpsLocalization.Get("prefabMigration.restoreFailed", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir));
             }
-            if (outcome.written == 0 && outcome.blocked.Count == 0 && outcome.skipped.Count == 0) {
+            if (outcome.written == 0 && outcome.leftOut == 0 && outcome.skipped.Count == 0) {
                 return SpsLocalization.Get("prefabMigration.result.upToDate") + BrokenNote(outcome.broken);
             }
-            if (outcome.written == 0 && outcome.blocked.Count > 0) {
+            if (outcome.written == 0 && outcome.leftOut > 0) {
                 return SpsLocalization.Get("prefabMigration.result.aborted", outcome.blocked.Count)
                        + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);
             }
 
             var done = SpsLocalization.Get("prefabMigration.result.done", outcome.written);
-            if (outcome.blocked.Count > 0) {
+            if (outcome.leftOut > 0) {
                 done += "\n\n" + SpsLocalization.Get("prefabMigration.result.blocked", outcome.leftOut);
             }
             return done + SkippedNote(outcome.skipped) + BrokenNote(outcome.broken);

@@ -16,15 +16,24 @@ using Object = UnityEngine.Object;
 
 namespace VF.Prefabs {
     internal static class PrefabMigrationRun {
+        /**
+         * An item that is not to be migrated is an up-to-date instance of a source that is. Its overrides have to be
+         * recorded again, or it takes over what the migration writes to its source.
+         */
         internal class Item {
             public VRCFuryComponent target;
             public VRCFuryComponent upgraded;
             public GameObject scratch;
             public bool isInstance;
+            public bool migrate;
+
+            public VRCFuryComponent Planned => migrate ? upgraded : target;
         }
 
         internal class Survey : IDisposable {
             public readonly List<Item> items = new List<Item>();
+            public readonly List<VRCFuryComponent> kept = new List<VRCFuryComponent>();
+            public int Migrating => items.Count(i => i.migrate);
             public readonly List<string> blocked = new List<string>();
             public readonly List<string> skipped = new List<string>();
             public readonly List<string> broken = new List<string>();
@@ -63,12 +72,14 @@ namespace VF.Prefabs {
             public GlobalObjectId id;
             public string where;
             public string value;
+            public bool isItem;
         }
 
         /**
          * Unity can drop a write on the way to disk without any error (a prefab that is not saved yet when its source
-         * is saved gets re-imported from its old file), so every component is looked up again after saving and
-         * compared with what it was meant to become. Anything short of a full match puts every file back, since a
+         * is saved gets re-imported from its old file), and writing one component can alter another. So every
+         * component of the project is looked up again after saving, and compared with what it was meant to become, or
+         * with what it was if the run does not write it. Anything short of a full match puts every file back, since a
          * scene file is shared by several migration groups and cannot be put back for one of them alone.
          */
         internal static Outcome Execute(Survey survey, SceneSetup[] before, Action<Stage> probe = null) {
@@ -86,11 +97,7 @@ namespace VF.Prefabs {
             List<Expected> expected;
             List<string> files;
             try {
-                expected = survey.items.Select(item => new Expected {
-                    id = GlobalObjectId.GetGlobalObjectIdSlow(item.target),
-                    where = Where(item.target),
-                    value = item.upgraded == null ? null : Describe(item.upgraded)
-                }).ToList();
+                expected = Expectations(survey);
                 files = survey.Files();
                 PrefabMigrationTemporaryCopy.Create(files);
             } catch (Exception e) {
@@ -107,7 +114,7 @@ namespace VF.Prefabs {
             try {
                 VRCFuryAssetDatabase.WithAssetEditing(() => {
                     Write(survey);
-                    outcome.written = survey.items.Count;
+                    outcome.written = survey.Migrating;
                     probe?.Invoke(Stage.Written);
                     PrefabMigration.Progress(1, "progress.saving");
                     foreach (var file in files.Where(f => !f.EndsWith(".unity"))) {
@@ -125,9 +132,12 @@ namespace VF.Prefabs {
                 unsaved.AddRange(scenes.Where(f => SceneManager.GetSceneByPath(f).isDirty));
                 if (unsaved.Count == 0) ReloadScenes(scenes);
 
-                foreach (var e in expected) {
-                    var now = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(e.id);
-                    if (Matches(e, now, mismatched) && now != null && EditorUtility.IsPersistent(now) && EditorUtility.IsDirty(now)) {
+                var found = new Object[expected.Count];
+                GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(expected.Select(e => e.id).ToArray(), found);
+                for (var i = 0; i < found.Length; i++) {
+                    var e = expected[i];
+                    var now = found[i];
+                    if (Matches(e, now, mismatched) && e.isItem && now != null && EditorUtility.IsPersistent(now) && EditorUtility.IsDirty(now)) {
                         unsaved.Add(e.where);
                     }
                 }
@@ -152,6 +162,28 @@ namespace VF.Prefabs {
             return outcome;
         }
 
+        /** A component that cannot be found again by its id could not be verified, so the run must not start with one. */
+        private static List<Expected> Expectations(Survey survey) {
+            var targets = survey.items.Select(i => i.target).Concat(survey.kept).ToArray();
+            var ids = new GlobalObjectId[targets.Length];
+            var found = new Object[targets.Length];
+            GlobalObjectId.GetGlobalObjectIdsSlow(targets, ids);
+            GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(ids, found);
+            return targets.Select((target, i) => {
+                if (ids[i].targetObjectId == 0 || found[i] != target) {
+                    throw new InvalidOperationException("Could not find this component again by its id: " + Where(target));
+                }
+                var isItem = i < survey.items.Count;
+                var value = isItem ? survey.items[i].Planned : target;
+                return new Expected {
+                    id = ids[i],
+                    where = Where(target),
+                    value = value == null ? null : Describe(value),
+                    isItem = isItem
+                };
+            }).ToList();
+        }
+
         /**
          * Saving anything beyond the files the run rewrites would put the user's other unsaved work on disk, where
          * putting the files back cannot reach it. Saving a scene also saves every dirty asset, so the other assets
@@ -160,12 +192,14 @@ namespace VF.Prefabs {
          * whether to reload it.
          */
         private static void SaveScenes(List<string> files) {
+            var scenes = files.Where(f => f.EndsWith(".unity")).ToList();
+            if (scenes.Count == 0) return;
             var others = Resources.FindObjectsOfTypeAll<Object>()
                 .Where(o => EditorUtility.IsDirty(o) && EditorUtility.IsPersistent(o) && !files.Contains(AssetDatabase.GetAssetPath(o)))
                 .ToList();
-            foreach (var o in others) EditorUtility.ClearDirty(o);
             try {
-                foreach (var file in files.Where(f => f.EndsWith(".unity"))) {
+                foreach (var o in others) EditorUtility.ClearDirty(o);
+                foreach (var file in scenes) {
                     if (!EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(file))) {
                         throw new System.IO.IOException("Could not save " + file);
                     }
@@ -241,34 +275,31 @@ namespace VF.Prefabs {
             var survey = new Survey();
             try {
                 var all = BulkUpgradeUtils.FindAll<VRCFuryComponent>().Where(c => c != null).ToList();
-                var broken = all.Where(c => c.IsBroken()).ToList();
+                var broken = new HashSet<VRCFuryComponent>(all.Where(c => c.IsBroken()));
                 survey.broken.AddRange(broken.Select(Where));
-                var targets = all.Where(c => !(c is VRCFury) && !c.IsBroken() && !PrefabInstanceMode.IsUpToDate(c)).ToList();
+                var inventory = all.Where(c => !(c is VRCFury) && IsStoredInAFile(c)).ToList();
                 var items = survey.items;
                 var blocked = survey.blocked;
                 var blockedGroups = new HashSet<object>();
-                var planned = new List<VRCFuryComponent>();
+                var upToDate = new List<VRCFuryComponent>();
+                var toMigrate = new HashSet<VRCFuryComponent>();
 
-                // Its values cannot be read, so the migration group cannot be migrated without losing them.
-                foreach (var c in broken.Where(c => !(c is VRCFury))) {
-                    blocked.Add($"{Where(c)}: " + SpsLocalization.Get("prefabMigration.blocked.broken"));
-                    blockedGroups.Add(MigrationGroupKey(c));
+                foreach (var c in inventory) {
+                    if (broken.Contains(c)) {
+                        // Its values cannot be read, so the migration group cannot be migrated without losing them.
+                        blocked.Add($"{Where(c)}: " + SpsLocalization.Get("prefabMigration.blocked.broken"));
+                        blockedGroups.Add(MigrationGroupKey(c));
+                    } else if (PrefabInstanceMode.IsUpToDate(c)) {
+                        upToDate.Add(c);
+                    } else if (IsWritable(c)) {
+                        toMigrate.Add(c);
+                    } else {
+                        survey.skipped.Add(Where(c));
+                    }
                 }
 
-                foreach (var target in targets) {
-                    PrefabMigration.Progress(0.4f + items.Count / (float)targets.Count * 0.3f, "progress.planning");
-                    /*
-                     * Nothing can be written to a read-only package, but its instances still can be, and they are
-                     * what the user actually works with. Leaving the source behind means an instance ends up holding
-                     * the whole migration as overrides, which is worse than inheriting it but better than a project
-                     * that can never be migrated at all. A scene loaded from such a package cannot be saved either.
-                     */
-                    var inPrefabAsset = PrefabUtility.IsPartOfPrefabAsset(target);
-                    if (inPrefabAsset ? PrefabUtility.IsPartOfImmutablePrefab(target) : !PrefabMigration.IsWritableScene(target.gameObject.scene.path)) {
-                        survey.skipped.Add(Where(target));
-                        continue;
-                    }
-                    planned.Add(target);
+                foreach (var target in toMigrate) {
+                    PrefabMigration.Progress(0.4f + items.Count / (float)toMigrate.Count * 0.3f, "progress.planning");
                     GameObject scratch = null;
                     VRCFuryComponent upgraded = null;
                     try {
@@ -282,15 +313,19 @@ namespace VF.Prefabs {
                         target = target,
                         upgraded = upgraded,
                         scratch = scratch,
-                        isInstance = PrefabUtility.IsPartOfPrefabInstance(target)
+                        isInstance = PrefabUtility.IsPartOfPrefabInstance(target),
+                        migrate = true
                     });
+                }
+                foreach (var target in upToDate.Where(c => IsWritable(c) && HasSourceIn(c, toMigrate))) {
+                    items.Add(new Item { target = target, isInstance = true });
                 }
 
                 var itemByTarget = new Dictionary<VRCFuryComponent, Item>();
                 foreach (var item in items) itemByTarget[item.target] = item;
 
                 foreach (var item in items.Where(p => p.isInstance)) {
-                    if (item.upgraded == null || item.scratch.GetComponents<VRCFuryComponent>().Length != 1) {
+                    if (item.migrate && (item.upgraded == null || item.scratch.GetComponents<VRCFuryComponent>().Length != 1)) {
                         blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
                         blockedGroups.Add(MigrationGroupKey(item.target));
@@ -298,16 +333,14 @@ namespace VF.Prefabs {
                     }
                     var source = GetSource(item.target);
                     if (source == null) continue;
-                    var sourceState = itemByTarget.TryGetValue(source, out var sourceItem)
-                        ? (Object)sourceItem.upgraded
-                        : source;
+                    var sourceState = itemByTarget.TryGetValue(source, out var sourceItem) ? sourceItem.Planned : source;
                     if (sourceState == null) {
                         blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.componentCount"));
                         blockedGroups.Add(MigrationGroupKey(item.target));
                         continue;
                     }
-                    if (ManagedReferencesDiffer(item.upgraded, sourceState)) {
+                    if (ManagedReferencesDiffer(item.Planned, sourceState)) {
                         blocked.Add($"{Where(item.target)}: "
                                     + SpsLocalization.Get("prefabMigration.blocked.managedReference"));
                         blockedGroups.Add(MigrationGroupKey(item.target));
@@ -318,16 +351,47 @@ namespace VF.Prefabs {
                  * An instance's overrides are only meaningful against the source they were written for, so a migration
                  * group is migrated whole or not at all.
                  */
-                survey.leftOut = planned.Count(t => blockedGroups.Contains(MigrationGroupKey(t)));
+                survey.leftOut = toMigrate.Count(t => blockedGroups.Contains(MigrationGroupKey(t)));
                 foreach (var item in items.Where(p => blockedGroups.Contains(MigrationGroupKey(p.target))).ToList()) {
                     if (item.scratch != null) Object.DestroyImmediate(item.scratch);
                     items.Remove(item);
                 }
+                survey.kept.AddRange(inventory.Except(items.Select(i => i.target)));
                 return survey;
             } catch {
                 survey.Dispose();
                 throw;
             }
+        }
+
+        /** The Inspector of a locked component keeps an upgraded clone of it hidden in the scene, which is never saved. */
+        private static bool IsStoredInAFile(VRCFuryComponent c) {
+            if (EditorUtility.IsPersistent(c)) return true;
+            var scene = c.gameObject.scene;
+            if (string.IsNullOrEmpty(scene.path) || NDMFPreviewSceneManager.IsPreviewScene(scene)) return false;
+            for (var t = c.transform; t != null; t = t.parent) {
+                if ((t.gameObject.hideFlags & HideFlags.DontSaveInEditor) != 0) return false;
+            }
+            return true;
+        }
+
+        /**
+         * Nothing can be written to a read-only package, but its instances still can be, and they are what the user
+         * actually works with. Leaving the source behind means an instance ends up holding the whole migration as
+         * overrides, which is worse than inheriting it but better than a project that can never be migrated at all.
+         * A scene loaded from such a package cannot be saved either.
+         */
+        private static bool IsWritable(VRCFuryComponent c) {
+            return PrefabUtility.IsPartOfPrefabAsset(c)
+                ? !PrefabUtility.IsPartOfImmutablePrefab(c)
+                : PrefabMigration.IsWritableScene(c.gameObject.scene.path);
+        }
+
+        private static bool HasSourceIn(VRCFuryComponent c, HashSet<VRCFuryComponent> set) {
+            for (var s = GetSource(c); s != null; s = GetSource(s)) {
+                if (set.Contains(s)) return true;
+            }
+            return false;
         }
 
         /**
@@ -355,10 +419,9 @@ namespace VF.Prefabs {
             var written = 0;
             foreach (var item in items.OrderBy(i => SourceDepth(i.target))) {
                 PrefabMigration.Progress(0.7f + written++ / (float)items.Count * 0.3f, "progress.writing");
-                if (item.isInstance) {
-                    UnitySerializationUtils.CloneSerializable(item.upgraded, item.target);
-                } else {
-                    IUpgradeableUtility.UpgradeRecursive(item.target);
+                if (item.migrate) {
+                    if (item.isInstance) UnitySerializationUtils.CloneSerializable(item.upgraded, item.target);
+                    else IUpgradeableUtility.UpgradeRecursive(item.target);
                 }
                 if (item.target != null) item.target.Dirty();
                 if (item.isInstance && item.target != null) DropActionOverrides(item.target);
@@ -427,7 +490,8 @@ namespace VF.Prefabs {
             if (SerializedProperty.DataEquals(instance, source)) return false;
             if (instance.propertyType == SerializedPropertyType.ObjectReference) {
                 var target = instance.objectReferenceValue;
-                return target == null || GetSource(target) != source.objectReferenceValue;
+                var targetSource = target == null ? null : GetSource(target);
+                return targetSource == null || targetSource != source.objectReferenceValue;
             }
             if (instance.propertyType == SerializedPropertyType.ManagedReference
                 && instance.managedReferenceFullTypename != source.managedReferenceFullTypename) return true;

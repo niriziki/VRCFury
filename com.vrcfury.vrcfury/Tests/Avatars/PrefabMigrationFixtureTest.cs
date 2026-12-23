@@ -34,6 +34,7 @@ namespace VF.Tests {
             public readonly Dictionary<string, string> actual = new Dictionary<string, string>();
             public readonly List<string> notUpToDate = new List<string>();
             public readonly List<string> actionOverrides = new List<string>();
+            public PrefabMigrationRun.Outcome secondRun;
             public readonly List<string> changedBySecondRun = new List<string>();
             public string listedScene;
             public int actionsChecked;
@@ -113,6 +114,9 @@ namespace VF.Tests {
         [TestCaseSource(nameof(Versions))]
         public void ASecondRunChangesNothing(string version) {
             var outcome = Get(version);
+            Assert.That(outcome.secondRun.completed, Is.True,
+                outcome.secondRun.refused + "\n" + outcome.secondRun.error + "\n" + string.Join("\n", outcome.secondRun.mismatched));
+            Assert.That(outcome.secondRun.written, Is.EqualTo(0));
             Assert.That(outcome.changedBySecondRun, Is.Empty);
         }
 
@@ -193,7 +197,7 @@ namespace VF.Tests {
                 EditorSceneManager.OpenScene(mainPath, OpenSceneMode.Single);
                 EditorSceneManager.CloseScene(EditorSceneManager.OpenScene(listedPath, OpenSceneMode.Additive), false);
                 var before = Hashes(dir);
-                MigrateWholeProject();
+                outcome.secondRun = PrefabMigration.MigrateProject();
                 var again = Hashes(dir);
                 outcome.changedBySecondRun.AddRange(before.Keys.Where(file => again[file] != before[file]));
 

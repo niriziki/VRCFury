@@ -144,6 +144,253 @@ namespace VF.Tests {
             }
         }
 
+        /**
+         * The instance drops the source's old-format offset and is then migrated on its own, so it holds no override
+         * for the new-format offset: zero is what the old source has there too. Migrating the source fills that field.
+         */
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AnInstanceThatIsAlreadyUpToDateKeepsItsValuesWhenItsSourceIsMigrated(string version) {
+            using (var work = Prepare(version)) {
+                var sourcePath = work.dir + "/A.prefab";
+                MigrateAnInstanceOnItsOwn(work, sourcePath);
+                var before = Fixtures.Describe(InstanceOf(work, sourcePath));
+
+                var outcome = PrefabMigration.MigrateProject();
+
+                Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                var after = Fixtures.Describe(InstanceOf(work, sourcePath));
+                Assert.That(after, Is.EqualTo(before), Fixtures.Difference(before, after));
+                Assert.That(ActionOverrides(InstanceOf(work, sourcePath)), Is.Empty);
+
+                var hashes = Fixtures.Hashes(work.dir);
+                var second = PrefabMigration.MigrateProject();
+                Assert.That(second.completed, Is.True, second.error + "\n" + string.Join("\n", second.mismatched));
+                Assert.That(second.written, Is.EqualTo(0));
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(hashes));
+            }
+        }
+
+        private static void MigrateAnInstanceOnItsOwn(Work work, string sourcePath) {
+            if (PrefabInstanceMode.IsUpToDate(Socket(sourcePath))) Assert.Ignore("nothing to migrate");
+            var instance = InstanceOf(work, sourcePath);
+            using (var so = new SerializedObject(instance)) {
+                var offset = so.FindProperty("legacyOffset");
+                if (offset == null) Assert.Ignore("no old-format offset");
+                offset.vector3Value = Vector3.zero;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            GameObject scratch = null;
+            try {
+                UnitySerializationUtils.CloneSerializable(VRCFuryComponentEditor.CreateUpgradedClone(instance, out scratch), instance);
+            } finally {
+                if (scratch != null) Object.DestroyImmediate(scratch);
+            }
+            PrefabUtility.RecordPrefabInstancePropertyModifications(instance);
+            EditorUtility.SetDirty(instance);
+            EditorSceneManager.SaveScene(SceneManager.GetSceneByPath(work.mainPath));
+            Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+            Assert.That(PrefabInstanceMode.IsUpToDate(InstanceOf(work, sourcePath)), Is.True, "the instance was not migrated on its own");
+            Assert.That(PrefabInstanceMode.IsUpToDate(Socket(sourcePath)), Is.False, "the source was migrated too");
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AComponentTheRunDoesNotWriteIsStillVerified(string version) {
+            using (var work = Prepare(version)) {
+                var currentPath = work.dir + "/Current.prefab";
+                InstantiateACurrentPrefabAsset(work, currentPath);
+                var hashes = Fixtures.Hashes(work.dir);
+                bool? kept = null, written = null;
+
+                var outcome = PrefabMigration.MigrateProject(
+                    confirm: survey => {
+                        var instance = InstanceOf(work, currentPath);
+                        kept = survey.kept.Contains(instance);
+                        written = survey.items.Any(i => i.target == instance);
+                        return true;
+                    },
+                    probe: stage => {
+                        if (stage != PrefabMigrationRun.Stage.Written) return;
+                        var instance = InstanceOf(work, currentPath);
+                        instance.length = 0.123f;
+                        EditorUtility.SetDirty(instance);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(instance);
+                    });
+
+                Assert.That(outcome.completed, Is.False);
+                Assert.That(outcome.restored, Is.True, outcome.error?.ToString());
+                Assert.That(outcome.mismatched, Has.Some.Contains("Current").And.Some.Contains("length = 0.123"));
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(hashes));
+                Assert.That(kept, Is.True, "not kept");
+                Assert.That(written, Is.False, "planned to be written");
+            }
+        }
+
+        /** A new prefab asset with one socket that owes nothing, and an instance of it in the saved main scene. */
+        private static void InstantiateACurrentPrefabAsset(Work work, string path) {
+            var holder = new GameObject("Current");
+            holder.AddComponent<VRCFuryHapticSocket>().name = "current";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(holder, path);
+            Object.DestroyImmediate(holder);
+            var main = SceneManager.GetSceneByPath(work.mainPath);
+            PrefabUtility.InstantiatePrefab(prefab, main);
+            EditorSceneManager.SaveScene(main);
+            Assert.That(PrefabInstanceMode.IsUpToDate(Socket(path)), Is.True, "the prefab asset owes a migration");
+            Assert.That(PrefabInstanceMode.IsUpToDate(InstanceOf(work, path)), Is.True, "the instance owes a migration");
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void EveryStoredComponentIsEitherWrittenOrKept(string version) {
+            using (var work = Prepare(version)) {
+                MigrateAnInstanceOnItsOwn(work, work.dir + "/A.prefab");
+                InstantiateACurrentPrefabAsset(work, work.dir + "/Current.prefab");
+
+                var outcome = PrefabMigration.MigrateProject(confirm: survey => {
+                    var stored = AssetDatabase.GetAllAssetPaths().Where(p => p.EndsWith(".prefab"))
+                        .SelectMany(AssetDatabase.LoadAllAssetsAtPath).OfType<VRCFuryComponent>()
+                        .Concat(Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                            .Where(s => s.isLoaded && s.path.EndsWith(".unity"))
+                            .SelectMany(s => s.GetRootGameObjects())
+                            .SelectMany(root => root.GetComponentsInChildren<VRCFuryComponent>(true)))
+                        .Where(c => !(c is VF.Model.VRCFury))
+                        .ToList();
+                    var migrated = survey.items.Where(i => i.migrate).Select(i => i.target).ToList();
+                    var preserved = survey.items.Where(i => !i.migrate).Select(i => i.target).ToList();
+
+                    Assert.That(migrated, Is.Not.Empty);
+                    Assert.That(preserved, Is.Not.Empty);
+                    Assert.That(survey.kept, Is.Not.Empty);
+                    // Equivalence counts repetitions, so this also says that no component has two dispositions.
+                    Assert.That(migrated.Concat(preserved).Concat(survey.kept), Is.EquivalentTo(stored));
+                    Assert.That(migrated.Where(c => PrefabInstanceMode.IsUpToDate(c)), Is.Empty, "migrated without owing a migration");
+                    Assert.That(preserved.Where(c => !PrefabInstanceMode.IsUpToDate(c)), Is.Empty, "owes a migration that is not planned");
+                    Assert.That(preserved.Where(c => {
+                        for (var s = PrefabUtility.GetCorrespondingObjectFromSource(c); s != null; s = PrefabUtility.GetCorrespondingObjectFromSource(s)) {
+                            if (migrated.Contains(s)) return false;
+                        }
+                        return true;
+                    }), Is.Empty, "written although no source of it is migrated");
+                    Assert.That(survey.Migrating, Is.EqualTo(migrated.Count));
+                    return false;
+                });
+
+                Assert.That(outcome.error, Is.Null);
+                Assert.That(outcome.refused, Is.EqualTo(""), "the survey was not looked at");
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AHiddenUnsavedComponentIsNotPartOfTheRun(string version) {
+            using (var work = Prepare(version)) {
+                var hidden = new GameObject("Hidden") { hideFlags = HideFlags.HideAndDontSave };
+                try {
+                    SceneManager.MoveGameObjectToScene(hidden, SceneManager.GetSceneByPath(work.mainPath));
+                    var socket = hidden.AddComponent<VRCFuryHapticSocket>();
+                    UnitySerializationUtils.CloneSerializable(Socket(work.dir + "/A.prefab"), socket);
+                    bool? kept = null, written = null;
+
+                    var outcome = PrefabMigration.MigrateProject(confirm: survey => {
+                        kept = survey.kept.Contains(socket);
+                        written = survey.items.Any(i => i.target == socket);
+                        return true;
+                    });
+
+                    Assert.That(written, Is.False, "planned to be written");
+                    Assert.That(kept, Is.False, "kept");
+                    Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                } finally {
+                    if (hidden != null) Object.DestroyImmediate(hidden);
+                }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AComponentThatIsSavedDespiteItsHideFlagsIsPartOfTheRun(string version) {
+            using (var work = Prepare(version)) {
+                var allFlags = new[] { HideFlags.DontSaveInBuild, HideFlags.DontUnloadUnusedAsset };
+                VRCFuryHapticSocket Flagged(HideFlags flags) => SceneManager.GetSceneByPath(work.mainPath).GetRootGameObjects()
+                    .Single(go => go.name == flags.ToString()).GetComponent<VRCFuryHapticSocket>();
+                var main = SceneManager.GetSceneByPath(work.mainPath);
+                foreach (var flags in allFlags) {
+                    var holder = new GameObject(flags.ToString()) { hideFlags = flags };
+                    SceneManager.MoveGameObjectToScene(holder, main);
+                    UnitySerializationUtils.CloneSerializable(Socket(work.dir + "/A.prefab"), holder.AddComponent<VRCFuryHapticSocket>());
+                }
+                EditorSceneManager.SaveScene(main);
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                foreach (var flags in allFlags) {
+                    Assert.That(Flagged(flags).gameObject.hideFlags, Is.EqualTo(flags));
+                    Assert.That(PrefabInstanceMode.IsUpToDate(Flagged(flags)), Is.False, flags + " owes nothing");
+                }
+                List<HideFlags> migrated = null;
+
+                var outcome = PrefabMigration.MigrateProject(confirm: survey => {
+                    migrated = allFlags.Where(flags => survey.items.Any(i => i.migrate && i.target == Flagged(flags))).ToList();
+                    return true;
+                });
+
+                Assert.That(migrated, Is.EqualTo(allFlags), "planned to be migrated");
+                Assert.That(outcome.completed, Is.True, outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                foreach (var flags in allFlags) {
+                    Assert.That(PrefabInstanceMode.IsUpToDate(Flagged(flags)), Is.True, flags + " was not migrated");
+                }
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ALooseActionTargetThatTheSourceDoesNotHaveBlocksTheGroup(string version) {
+            using (var work = Prepare(version)) {
+                var sourcePath = work.dir + "/A.prefab";
+                SetTheFirstActionTarget(Socket(sourcePath), null);
+                PrefabUtility.SavePrefabAsset(AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                var main = SceneManager.GetSceneByPath(work.mainPath);
+                var target = new GameObject("Loose Target");
+                SceneManager.MoveGameObjectToScene(target, main);
+                SetTheFirstActionTarget(InstanceOf(work, sourcePath), target);
+                EditorSceneManager.SaveScene(main);
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                Assert.That(FirstActionTarget(Socket(sourcePath)), Is.Null, "the source has a target");
+                Assert.That(FirstActionTarget(InstanceOf(work, sourcePath)), Is.Not.Null.And.Property("name").EqualTo("Loose Target"));
+                var instanceName = PrefabUtility.GetOutermostPrefabInstanceRoot(InstanceOf(work, sourcePath)).name;
+                var before = OwingInTheMigrationGroupOf(work.prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component));
+                var hashes = Fixtures.Hashes(work.dir);
+
+                var outcome = PrefabMigration.MigrateProject();
+
+                Assert.That(outcome.completed, Is.True, "restored: " + outcome.restored + "\n" + outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                var reason = SpsLocalization.Get("prefabMigration.blocked.managedReference");
+                Assert.That(outcome.blocked.Any(line => line.Contains(instanceName + "/") && line.Contains(reason)), Is.True,
+                    "the instance was not refused for its action\n" + string.Join("\n", outcome.blocked));
+                Assert.That(outcome.leftOut, Is.EqualTo(before.Count));
+                Fixtures.Reload(work.mainPath, work.listedPath, work.prefabPaths);
+                var hashesAfter = Fixtures.Hashes(work.dir);
+                Assert.That(
+                    work.prefabPaths.Select(Path.GetFileName).Where(file => hashesAfter[file] != hashes[file]),
+                    Is.Empty, "prefab files changed");
+                Assert.That(
+                    OwingInTheMigrationGroupOf(work.prefabPaths, sourcePath).ToDictionary(c => c.key, c => Fixtures.Describe(c.component)),
+                    Is.EquivalentTo(before), "components of the migration group");
+            }
+        }
+
+        [Test]
+        public void ABrokenComponentThatTakesNothingElseOutIsNotReportedAsLeftOut() {
+            var outcome = new PrefabMigrationRun.Outcome {
+                completed = true,
+                written = 3,
+                blocked = new List<string> { "blocked" },
+                broken = new List<string> { "broken" }
+            };
+            var broken = "\n\n" + SpsLocalization.Get("prefabMigration.result.broken", 1);
+
+            Assert.That(PrefabMigration.Message(outcome), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.done", 3) + broken));
+
+            outcome.written = 0;
+            Assert.That(PrefabMigration.Message(outcome), Is.EqualTo(SpsLocalization.Get("prefabMigration.result.upToDate") + broken));
+        }
+
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
         public void ABrokenInstanceKeepsItsWholeGroupOut(string version) {
             using (var work = Prepare(version)) {
@@ -550,7 +797,7 @@ namespace VF.Tests {
 
                 var outcome = PrefabMigration.MigrateProject(confirm: survey => {
                     files = survey.Files();
-                    components = survey.items.Count;
+                    components = survey.Migrating;
                     leftOut = survey.leftOut;
                     text = PrefabMigration.PreviewText(survey);
                     return false;
@@ -750,15 +997,7 @@ namespace VF.Tests {
                     Assert.That(expected[key], Does.Contain("tags.Array.data[0] = added"), key);
                     var now = Fixtures.Describe(socket);
                     Assert.That(now, Is.EqualTo(expected[key]), key + "\n" + Fixtures.Difference(expected[key], now));
-                    var source = PrefabUtility.GetCorrespondingObjectFromSource(socket);
-                    using (var so = new SerializedObject(socket)) {
-                        var actionOverrides = new[] { PrefabUtility.GetOutermostPrefabInstanceRoot(socket), PrefabUtility.GetNearestPrefabInstanceRoot(socket) }
-                            .SelectMany(root => PrefabUtility.GetPropertyModifications(root) ?? new PropertyModification[0])
-                            .Where(m => m.target == source && (m.propertyPath.StartsWith("managedReferences[")
-                                                               || so.FindProperty(m.propertyPath)?.propertyType == SerializedPropertyType.ManagedReference))
-                            .Select(m => m.propertyPath);
-                        Assert.That(actionOverrides, Is.Empty, key);
-                    }
+                    Assert.That(ActionOverrides(socket), Is.Empty, key);
                 }
             } finally {
                 PrefabMigrationTemporaryCopy.Discard();
@@ -1222,15 +1461,38 @@ namespace VF.Tests {
 
         /** Aims the instance's first action at another object of the instance, which unity cannot store as an override. */
         private static void OverrideTheFirstAction(VRCFuryHapticSocket instance) {
-            using (var so = new SerializedObject(instance)) {
+            var current = FirstActionTarget(instance);
+            SetTheFirstActionTarget(instance, PrefabUtility.GetOutermostPrefabInstanceRoot(instance)
+                .GetComponentsInChildren<Transform>(true)
+                .Select(t => t.gameObject)
+                .First(go => go != current));
+        }
+
+        private static Object FirstActionTarget(VRCFuryHapticSocket socket) {
+            using (var so = new SerializedObject(socket)) {
+                return so.FindProperty(Fixtures.FirstActionTarget)?.objectReferenceValue;
+            }
+        }
+
+        private static void SetTheFirstActionTarget(VRCFuryHapticSocket socket, GameObject target) {
+            using (var so = new SerializedObject(socket)) {
                 var prop = so.FindProperty(Fixtures.FirstActionTarget);
                 if (prop == null) Assert.Ignore("The prefab's socket has no action");
-                var current = prop.objectReferenceValue as GameObject;
-                prop.objectReferenceValue = PrefabUtility.GetOutermostPrefabInstanceRoot(instance)
-                    .GetComponentsInChildren<Transform>(true)
-                    .Select(t => t.gameObject)
-                    .First(go => go != current);
+                prop.objectReferenceValue = target;
                 so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            EditorUtility.SetDirty(socket);
+        }
+
+        private static List<string> ActionOverrides(VRCFuryComponent instance) {
+            var source = PrefabUtility.GetCorrespondingObjectFromSource(instance);
+            using (var so = new SerializedObject(instance)) {
+                return new[] { PrefabUtility.GetOutermostPrefabInstanceRoot(instance), PrefabUtility.GetNearestPrefabInstanceRoot(instance) }
+                    .SelectMany(root => PrefabUtility.GetPropertyModifications(root) ?? new PropertyModification[0])
+                    .Where(m => m.target == source && (m.propertyPath.StartsWith("managedReferences[")
+                                                       || so.FindProperty(m.propertyPath)?.propertyType == SerializedPropertyType.ManagedReference))
+                    .Select(m => m.propertyPath)
+                    .ToList();
             }
         }
 
