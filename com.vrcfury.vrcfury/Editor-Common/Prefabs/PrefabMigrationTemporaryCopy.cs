@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using nadena.dev.ndmf.preview;
+using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -19,9 +19,10 @@ namespace VF.Prefabs {
         public const string Dir = "Library/SpsNdmf/MigrationTemporaryCopy";
         private const string FilesDir = Dir + "/files";
         private const string ReadyFile = Dir + "/ready";
+        private const string DoneFile = Dir + "/done";
         internal const string AskedKey = Dir + "/asked";
 
-        public static bool Pending => File.Exists(ReadyFile);
+        public static bool Pending => File.Exists(ReadyFile) && !File.Exists(DoneFile);
 
         [InitializeOnLoadMethod]
         private static void OnLoad() {
@@ -37,7 +38,7 @@ namespace VF.Prefabs {
         /**
          * Each copy has a numbered name, which keeps deep asset paths short. The list of copies is written last and
          * holds the length and hash of each, so a copy that is missing or was changed is found before anything is put
-         * back from it.
+         * back from it. Its last line holds the hash of the lines before it, so a list that is not whole is found too.
          */
         public static void Create(IEnumerable<string> assetPaths) {
             if (Pending) throw new InvalidOperationException("A temporary copy from an earlier migration is still there: " + Dir);
@@ -48,7 +49,7 @@ namespace VF.Prefabs {
                 File.Copy(FileUtil.GetPhysicalPath(assetPath), copy);
                 return string.Join("\t", i, new FileInfo(copy).Length, Hash(copy), assetPath);
             }).ToList();
-            File.WriteAllLines(ReadyFile + ".tmp", lines);
+            File.WriteAllLines(ReadyFile + ".tmp", lines.Append(Seal(lines)));
             File.Move(ReadyFile + ".tmp", ReadyFile);
         }
 
@@ -60,7 +61,12 @@ namespace VF.Prefabs {
         }
 
         private static List<Entry> Entries() {
-            return File.ReadAllLines(ReadyFile).Where(line => line.Length > 0).Select(line => {
+            var lines = File.ReadAllLines(ReadyFile);
+            var entryLines = lines.Take(lines.Length - 1).ToList();
+            if (lines.LastOrDefault() != Seal(entryLines)) {
+                throw new InvalidDataException("The list of the temporary copy is incomplete or was changed: " + ReadyFile);
+            }
+            var entries = entryLines.Select(line => {
                 var parts = line.Split(new[] { '\t' }, 4);
                 return new Entry {
                     copy = Path.Combine(FilesDir, parts[0]),
@@ -69,11 +75,25 @@ namespace VF.Prefabs {
                     assetPath = parts[3]
                 };
             }).ToList();
+            if (entries.Select(e => e.copy).Distinct().Count() < entries.Count
+                || entries.Select(e => e.assetPath).Distinct().Count() < entries.Count) {
+                throw new InvalidDataException("The list of the temporary copy names a file twice: " + ReadyFile);
+            }
+            return entries;
+        }
+
+        private static string Seal(IEnumerable<string> entryLines) {
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(string.Join("\n", entryLines)))) {
+                return "sealed\t" + Hash(stream);
+            }
         }
 
         private static string Hash(string file) {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            using (var stream = File.OpenRead(file)) {
+            using (var stream = File.OpenRead(file)) return Hash(stream);
+        }
+
+        private static string Hash(Stream stream) {
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
             }
         }
@@ -112,75 +132,78 @@ namespace VF.Prefabs {
                 return false;
             }
 
-            var switched = false;
+            var held = entries.Select(e => e.assetPath).Where(p => p.EndsWith(".unity")).ToList();
+            var unload = held.Where(p => SceneManager.GetSceneByPath(p).isLoaded).ToList();
+            var load = held.Where(p => unload.Contains(p) || (scenes != null && scenes.Any(s => s.isLoaded && s.path == p))).ToList();
+            var importFailed = false;
+            bool allLoaded;
             try {
-                if (scenes == null) {
-                    var current = EditorSceneManager.GetSceneManagerSetup();
-                    if (current.Length > 0 && current.All(s => !string.IsNullOrEmpty(s.path))) scenes = current;
-                }
-                if (scenes != null) {
-                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                    switched = true;
-                }
-
-                var putBack = new List<string>();
-                var importFailed = false;
-                try {
-                    foreach (var entry in entries) {
-                        var file = FileUtil.GetPhysicalPath(entry.assetPath);
-                        if (!Unchanged(file, entry)) File.Copy(entry.copy, file, true);
-                        putBack.Add(entry.assetPath);
-                    }
-                } finally {
-                    /*
-                     * Importing a source also re-imports what depends on it, and unity refuses that for a file it has
-                     * not seen change yet, so all of them are handed over in one batch. Files already put back when one
-                     * fails are handed over too, or memory would keep migrated objects over them. So are unchanged
-                     * files, since memory may hold a migrated object over one.
-                     */
+                allLoaded = PrefabMigrationRun.WithScenesUnloaded(unload, load, () => {
+                    var putBack = new List<string>();
                     try {
-                        VRCFuryAssetDatabase.WithAssetEditing(() => {
-                            foreach (var assetPath in putBack) {
-                                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-                            }
-                        });
-                    } catch (Exception e) {
-                        // Thrown from here, it would hide why the copying failed.
-                        Debug.LogException(e);
-                        importFailed = true;
+                        foreach (var entry in entries) {
+                            var file = FileUtil.GetPhysicalPath(entry.assetPath);
+                            if (!Unchanged(file, entry)) File.Copy(entry.copy, file, true);
+                            putBack.Add(entry.assetPath);
+                        }
+                    } finally {
+                        /*
+                         * Importing a source also re-imports what depends on it, and unity refuses that for a file it has
+                         * not seen change yet, so all of them are handed over in one batch. Files already put back when one
+                         * fails are handed over too, or memory would keep migrated objects over them. So are unchanged
+                         * files, since memory may hold a migrated object over one.
+                         */
+                        try {
+                            VRCFuryAssetDatabase.WithAssetEditing(() => {
+                                foreach (var assetPath in putBack) {
+                                    AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                                }
+                            });
+                        } catch (Exception e) {
+                            // Thrown from here, it would hide why the copying failed.
+                            Debug.LogException(e);
+                            importFailed = true;
+                        }
                     }
-                }
-                if (importFailed) return false;
-
-                TryDiscard();
-                return true;
+                }, scenes?.FirstOrDefault(s => s.isActive)?.path);
             } catch (Exception e) {
                 Debug.LogException(e);
                 return false;
-            } finally {
-                if (switched) {
-                    try {
-                        EditorSceneManager.RestoreSceneManagerSetup(scenes);
-                    } catch (Exception e) {
-                        Debug.LogException(e);
-                    }
-                }
             }
+            if (importFailed) return false;
+            if (!allLoaded) {
+                Debug.LogError("The files were put back, but these scenes could not be loaded again:\n"
+                               + string.Join("\n", load.Where(p => !SceneManager.GetSceneByPath(p).isLoaded)));
+            }
+            TryDiscard();
+            return true;
         }
 
-        /** Once the folder is only partly deleted, the copy can no longer be put back, so it must stop counting as one. */
+        /**
+         * The list goes first, and nothing else is deleted if it cannot be: a list without its end record or its copies
+         * would look like an interrupted migration.
+         */
         public static void Discard() {
             if (File.Exists(ReadyFile)) File.Delete(ReadyFile);
             if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
         }
 
-        /** For when the files are already where they belong, and a folder left behind changes nothing about that. */
+        /**
+         * For when the files are already where they belong, and a folder left behind changes nothing about that. The end
+         * record says so even when the list cannot be deleted.
+         */
         public static void TryDiscard() {
+            try {
+                if (File.Exists(ReadyFile)) File.WriteAllText(DoneFile, "");
+            } catch (Exception e) {
+                Debug.LogException(e);
+            }
             try {
                 Discard();
             } catch (Exception e) {
                 Debug.LogException(e);
             }
+            if (Pending) Debug.LogError(SpsLocalization.Get("prefabMigration.log.leftover", Path.GetFullPath(Dir)));
         }
 
         internal static bool ConfirmInEditor(IReadOnlyList<string> files) {
@@ -204,16 +227,8 @@ namespace VF.Prefabs {
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            var scenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
-            string refused = null;
             if (PrefabMigration.HasUnsavedWork() || PrefabStageUtility.GetCurrentPrefabStage() != null) {
-                refused = SpsLocalization.Get("prefabMigration.recover.unsaved");
-            } else if (scenes.Any(s => string.IsNullOrEmpty(s.path))
-                       && scenes.Any(s => s.isLoaded && !string.IsNullOrEmpty(s.path) && !NDMFPreviewSceneManager.IsPreviewScene(s))) {
-                // The scenes are only closed while the files are put back when every one of them has a file to reopen.
-                refused = SpsLocalization.Get("prefabMigration.result.unsavedScene");
-            }
-            if (refused != null) {
+                var refused = SpsLocalization.Get("prefabMigration.recover.unsaved");
                 Debug.LogWarning(refused);
                 if (!Application.isBatchMode) {
                     DialogUtils.DisplayDialog(

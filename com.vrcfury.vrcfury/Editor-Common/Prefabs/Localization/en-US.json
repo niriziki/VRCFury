@@ -16,7 +16,7 @@
   "prefabMigration.run.ok": "Check",
   "prefabMigration.run.confirm": "This migrates the SPS data in the project to the current format.\n\nFirst it works out what will be rewritten. That opens every scene in the project, so it takes a long time. The open scenes and assets are saved before it does.\n\nWhen it is done, it shows you what it will rewrite and asks again before rewriting anything.",
   "prefabMigration.preview": "This will rewrite the following.\n\nPrefab assets: {0}\nScenes: {1}\nComponents: {2}\n\nBefore rewriting, it makes a temporary copy of each file, and after rewriting it checks the result. If anything does not match, it puts every file back to its state before the migration automatically.",
-  "prefabMigration.preview.blocked": "{0} component(s) will be left as they are, without migrating them. For each prefab asset that has a component that cannot be migrated, every component that comes from that prefab asset (including those in prefab variants, nested prefabs and prefab instances in scenes) is left out. The list and the reasons were written to the console.",
+  "prefabMigration.preview.blocked": "{0} component(s) will be left as they are, without migrating them. For each prefab asset that has a component that cannot be migrated, every component that comes from that prefab asset (including those in prefab variants, nested prefabs and prefab instances in scenes) is left out. The components that cannot be migrated, and the reason for each, were written to the console.",
   "prefabMigration.preview.ok": "Migrate",
   "prefabMigration.result.upToDate": "Everything is already up to date.",
   "prefabMigration.result.unsavedScene": "There is an unsaved scene open. Save or close it first, then run this again.",
@@ -27,7 +27,7 @@
   "prefabMigration.result.notStarted": "The migration could not start. Nothing was rewritten. The cause was written to the console.",
   "prefabMigration.result.aborted": "Nothing can be migrated. {0} component(s) need to be handled by hand first. The list and the reasons are in the console.",
   "prefabMigration.result.done": "Migrated {0} component(s).",
-  "prefabMigration.result.blocked": "{0} component(s) were left as they were, without migrating them. For each prefab asset that has a component that cannot be migrated, every component that comes from that prefab asset (including those in prefab variants, nested prefabs and prefab instances in scenes) was left out. The list and the reasons are in the console.",
+  "prefabMigration.result.blocked": "{0} component(s) were left as they were, without migrating them. For each prefab asset that has a component that cannot be migrated, every component that comes from that prefab asset (including those in prefab variants, nested prefabs and prefab instances in scenes) was left out. The components that cannot be migrated, and the reason for each, were written to the console.",
   "prefabMigration.result.skipped": "{0} component(s) could not be migrated, because they live in read-only packages (listed in the console). Those of their prefab instances placed in this project that were migrated carry the result as overrides. They work, but they no longer follow those fields when the package is updated. This will be reported again every time you run this.",
   "prefabMigration.log.blocked": "SPS cannot migrate these components. Every component that comes from the same prefab asset was left as it was, without migrating it:",
   "prefabMigration.log.skipped": "SPS could not migrate these components, because they live in read-only packages:",
@@ -55,5 +55,6 @@
   "prefabMigration.recover.unsaved": "The files cannot be put back to their state before the migration, because there are unsaved changes. Save or discard the changes in the open scenes and prefab assets, close Prefab Mode if it is open, then run Migrate Project Data again.",
   "prefabMigration.log.pending": "The previous SPS data migration is still interrupted. Open the editor and put the files back to their state before the migration. Temporary copy location: {0}",
   "prefabMigration.log.pendingFiles": "Files held in the temporary copy:",
+  "prefabMigration.log.leftover": "The temporary copy of the migration could not be deleted. While this folder is left, the editor will say that the previous migration was interrupted, although it was not. Close Unity and delete this folder: {0}",
   "prefabMigration.actionsLocked": "Actions can only be edited in the prefab asset. Unity cannot store them as an override on a prefab instance. Everything else here, including adding and removing depth animations, can be edited normally."
 }

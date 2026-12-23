@@ -240,7 +240,7 @@ namespace VF.Tests {
                 "result.aborted", "result.done", "result.blocked", "result.skipped", "result.broken", "result.rolledBack",
                 "result.saveFailed", "result.notStarted", "mode.pending", "progress.verifying",
                 "log.blocked", "log.skipped", "log.broken", "log.mismatched", "log.unsaved",
-                "log.pending", "log.pendingFiles",
+                "log.pending", "log.pendingFiles", "log.leftover",
                 "blocked.componentCount", "blocked.managedReference", "blocked.failed", "blocked.broken",
                 "recovered", "restoreFailed", "recover.confirm", "recover.ok", "recover.later", "recover.unsaved",
                 "actionsLocked"

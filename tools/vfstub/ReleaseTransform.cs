@@ -42,7 +42,6 @@ var editorRewrites = new (string Old, string New)[]
     // UnpatchAll() without an id removes every owner's patches, SPSNDMF's included.
     ("harmony.UnpatchAll();", "harmony.UnpatchAll(harmony.Id);"),
     ("\"ProjectSettings/SpsNdmfPrefabInstanceMode.asset\"", "\"ProjectSettings/VfStubPrefabInstanceMode.asset\""),
-    ("\"Library/SpsNdmf/MigrationTemporaryCopy\"", "\"Library/VfStub/MigrationTemporaryCopy\""),
     // VRCFPackageUtils.Version: upstream package.json GUID -> the stub's package.json GUID
     ("GetVersionFromGuid(\"da4518ec79a04334b86a18805f1b8d24\")", $"GetVersionFromGuid(\"{stubPackageGuid}\")"),
     ("new Label(\"SPSNDMF\")", "new Label(\"VRCFuryStub\")"),

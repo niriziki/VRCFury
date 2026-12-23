@@ -229,28 +229,53 @@ namespace VF.Prefabs {
 
         /**
          * A scene in memory can hold what was written even when its file does not, so the rewritten scenes are read
-         * back from disk in place. Other scenes are left as they are, unsaved work included. Unity keeps at least
-         * one scene loaded, so an empty one stands in while all the loaded ones are being read back.
+         * back from disk in place.
          */
         private static void ReloadScenes(List<string> paths) {
-            if (paths.Count == 0) return;
-            var active = SceneManager.GetActiveScene().path;
-            var placeholder = default(Scene);
-            var others = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
-                .Where(s => s.isLoaded && !paths.Contains(s.path) && !NDMFPreviewSceneManager.IsPreviewScene(s));
-            if (!others.Any()) placeholder = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            if (!WithScenesUnloaded(paths, paths, () => {})) {
+                throw new InvalidOperationException("Could not load every rewritten scene again to read it back");
+            }
+        }
+
+        /**
+         * Runs `body` while the scenes in `unload` are not loaded, so that their files can be replaced, then loads the
+         * scenes in `load`. Other scenes are left as they are, unsaved work included. Unity keeps at least one scene
+         * loaded, so an empty one stands in while no other is. The active scene stays the same, unless `active` names
+         * another one. Returns whether every scene in `load` is loaded again.
+         */
+        internal static bool WithScenesUnloaded(List<string> unload, List<string> load, Action body, string active = null) {
+            bool AnyLoadedExcept(Func<Scene, bool> except) => Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                .Any(s => s.isLoaded && !except(s) && !NDMFPreviewSceneManager.IsPreviewScene(s));
+
+            // An untitled scene has no path to find it by, and a scene that is loaded again can have a new handle.
+            var activeScene = SceneManager.GetActiveScene();
+            var activePath = activeScene.path;
+            var standIn = default(Scene);
+            if (!AnyLoadedExcept(s => unload.Contains(s.path))) {
+                standIn = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            }
             try {
-                foreach (var path in paths) {
+                foreach (var path in unload) {
                     if (!EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(path), false)) {
                         throw new InvalidOperationException("Could not unload " + path + " to read it back");
                     }
                 }
-                foreach (var path in paths) EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                body();
             } finally {
-                if (placeholder.IsValid()) EditorSceneManager.CloseScene(placeholder, true);
-                var scene = SceneManager.GetSceneByPath(active);
+                foreach (var path in load.Where(p => !SceneManager.GetSceneByPath(p).isLoaded)) {
+                    try {
+                        EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                    } catch (Exception e) {
+                        Debug.LogException(e);
+                    }
+                }
+                if (standIn.IsValid() && AnyLoadedExcept(s => s == standIn)) EditorSceneManager.CloseScene(standIn, true);
+
+                var scene = string.IsNullOrEmpty(active) ? default : SceneManager.GetSceneByPath(active);
+                if (!scene.isLoaded) scene = activeScene.isLoaded ? activeScene : SceneManager.GetSceneByPath(activePath);
                 if (scene.isLoaded) SceneManager.SetActiveScene(scene);
             }
+            return load.All(p => SceneManager.GetSceneByPath(p).isLoaded);
         }
 
         /**

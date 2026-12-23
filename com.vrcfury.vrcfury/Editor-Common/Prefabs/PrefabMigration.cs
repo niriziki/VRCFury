@@ -138,7 +138,7 @@ namespace VF.Prefabs {
             if (PrefabUtility.IsPartOfPrefabAsset(c) && PrefabUtility.IsPartOfImmutablePrefab(c)) return container;
 
             container.Add(VRCFuryEditorUtils.Info(SpsLocalization.Get("prefabMigration.notice")));
-            // A put-back closes and reopens every scene, which must not happen inside this button's own click.
+            // A put-back closes and reopens scenes, which must not happen inside this button's own click.
             container.Add(new Button(() => EditorApplication.delayCall += Run) { text = SpsLocalization.Get("prefabMigration.notice.button") });
             return container;
         }
@@ -241,8 +241,8 @@ namespace VF.Prefabs {
                     // By path, since reading the rewritten scenes back or putting the files back reopens scenes under new handles.
                     foreach (var path in opened) {
                         var scene = SceneManager.GetSceneByPath(path);
-                        if (!scene.IsValid() || !scene.isLoaded) continue;
                         var removeIt = !listed.Contains(path);
+                        if (!scene.IsValid() || (!scene.isLoaded && !removeIt)) continue;
                         try {
                             EditorSceneManager.CloseScene(scene, removeIt);
                         } catch (Exception e) {

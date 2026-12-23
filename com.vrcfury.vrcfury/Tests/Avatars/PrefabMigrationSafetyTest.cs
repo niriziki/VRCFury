@@ -478,7 +478,54 @@ namespace VF.Tests {
                 Assert.That(outcome.completed, Is.False);
                 Assert.That(outcome.restored, Is.True, outcome.error?.ToString());
                 Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(hashes));
+                var scene = SceneManager.GetSceneByPath(scenePath);
+                Assert.That(scene.isLoaded && scene.GetRootGameObjects().Any(go => go.name == "Added"), Is.True, "the unsaved object is gone");
+                Assert.That(scene.isDirty, Is.True, "the scene no longer counts as unsaved");
             }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ASceneTheRunOpenedIsRemovedEvenWhenItIsNoLongerLoaded(string version) {
+            using (var work = Prepare(version)) {
+                EditorSceneManager.SaveScene(EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single), work.dir + "/empty.unity");
+                var unloaded = false;
+
+                var outcome = PrefabMigration.MigrateProject(probe: stage => {
+                    if (stage != PrefabMigrationRun.Stage.Saved) return;
+                    unloaded = EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(work.mainPath), false);
+                    throw new System.Exception("failure injected at " + stage);
+                });
+
+                Assert.That(unloaded, Is.True, "main.unity was not unloaded");
+                Assert.That(outcome.restored, Is.True, outcome.error?.ToString());
+                Assert.That(ProjectSceneSetup(), Is.EqualTo(new[] { (work.dir + "/empty.unity", true, true) }));
+            }
+        }
+
+        [Test]
+        public void ASceneThatCannotBeOpenedDoesNotKeepTheOthersFromBeingOpened() {
+            using (var work = Prepare(Fixtures.Versions().First())) {
+                EditorSceneManager.OpenScene(work.mainPath, OpenSceneMode.Single);
+                var missing = work.dir + "/missing.unity";
+                var loadedInside = true;
+
+                var allLoaded = PrefabMigrationRun.WithScenesUnloaded(
+                    new List<string> { work.mainPath },
+                    new List<string> { missing, work.mainPath },
+                    () => loadedInside = SceneManager.GetSceneByPath(work.mainPath).isLoaded);
+
+                Assert.That(loadedInside, Is.False, "main.unity was still loaded");
+                Assert.That(allLoaded, Is.False);
+                Assert.That(ProjectSceneSetup().Where(s => s.path != missing), Is.EqualTo(new[] { (work.mainPath, true, true) }));
+            }
+        }
+
+        /** Without NDMF's preview scene, which can be opened at any time. */
+        private static List<(string path, bool isLoaded, bool isActive)> ProjectSceneSetup() {
+            return EditorSceneManager.GetSceneManagerSetup()
+                .Where(s => !s.path.StartsWith("Packages/"))
+                .Select(s => (s.path, s.isLoaded, s.isActive))
+                .ToList();
         }
 
         /** A saved scene without any SPS component, loaded, and a prefab asset without one. */
@@ -757,6 +804,86 @@ namespace VF.Tests {
                     if (Directory.Exists(PrefabMigrationTemporaryCopy.Dir)) Directory.Delete(PrefabMigrationTemporaryCopy.Dir, true);
                 }
             }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AListThatCannotBeDeletedDoesNotMakeACompletedRunLookInterrupted(string version) {
+            AListThatCannotBeDeletedDoesNotLookInterrupted(version, fail: false);
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AListThatCannotBeDeletedDoesNotMakeAPutBackLookInterrupted(string version) {
+            AListThatCannotBeDeletedDoesNotLookInterrupted(version, fail: true);
+        }
+
+        private static void AListThatCannotBeDeletedDoesNotLookInterrupted(string version, bool fail) {
+            using (var work = Prepare(version)) {
+                FileStream held = null;
+                try {
+                    var outcome = PrefabMigration.MigrateProject(probe: stage => {
+                        if (stage != PrefabMigrationRun.Stage.Saved) return;
+                        held = HoldTheList();
+                        if (fail) throw new System.Exception("failure injected at " + stage);
+                    });
+
+                    Assert.That(held, Is.Not.Null, "the list was not held open");
+                    Assert.That(outcome.completed, Is.EqualTo(!fail), outcome.error + "\n" + string.Join("\n", outcome.mismatched));
+                    Assert.That(outcome.restored, Is.EqualTo(fail), outcome.error?.ToString());
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                    PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => throw new AssertionException("the user was asked"));
+                    Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+                } finally {
+                    held?.Dispose();
+                }
+                PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => throw new AssertionException("the user was asked"));
+                Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.False);
+            }
+        }
+
+        [Test]
+        public void AnInterruptedCleanupLeavesTheCopyDealtWith() {
+            using (var work = Prepare(Fixtures.Versions().First())) {
+                PrefabMigrationTemporaryCopy.Create(work.assetPaths);
+                var before = HashesOfCopy().Keys.ToList();
+                using (HoldTheList()) {
+                    PrefabMigrationTemporaryCopy.TryDiscard();
+                }
+
+                Assert.That(
+                    HashesOfCopy().Keys,
+                    Is.EquivalentTo(before.Append(Path.Combine(PrefabMigrationTemporaryCopy.Dir, "done"))));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+            }
+        }
+
+        [Test]
+        public void ACopyThatCanBeNeitherMarkedNorDeletedSaysSo() {
+            var errors = new List<string>();
+            Application.LogCallback collect = (message, trace, type) => {
+                if (type == LogType.Error) errors.Add(message);
+            };
+            using (var work = Prepare(Fixtures.Versions().First())) {
+                PrefabMigrationTemporaryCopy.Create(work.assetPaths);
+                Directory.CreateDirectory(PrefabMigrationTemporaryCopy.Dir + "/done");
+                Application.logMessageReceived += collect;
+                try {
+                    using (HoldTheList()) {
+                        Assert.DoesNotThrow(PrefabMigrationTemporaryCopy.TryDiscard);
+                    }
+                } finally {
+                    Application.logMessageReceived -= collect;
+                }
+
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(errors, Is.EqualTo(new[] {
+                    SpsLocalization.Get("prefabMigration.log.leftover", Path.GetFullPath(PrefabMigrationTemporaryCopy.Dir))
+                }));
+            }
+        }
+
+        /** The list can still be read, but not deleted. */
+        private static FileStream HoldTheList() {
+            return new FileStream(PrefabMigrationTemporaryCopy.Dir + "/ready", FileMode.Open, FileAccess.Read, FileShare.Read);
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
@@ -1171,11 +1298,11 @@ namespace VF.Tests {
         }
 
         [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
-        public void ALeftoverTemporaryCopyIsNotPutBackNextToAnUntitledScene(string version) {
+        public void ALeftoverTemporaryCopyIsPutBackNextToAnUntitledScene(string version) {
             using (var work = Prepare(version)) {
                 Interrupt(work);
-                var interrupted = Fixtures.Hashes(work.dir);
-                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                var untitled = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                SceneManager.SetActiveScene(untitled);
 
                 var asked = false;
                 PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => {
@@ -1183,9 +1310,31 @@ namespace VF.Tests {
                     return true;
                 });
 
-                Assert.That(asked, Is.False);
-                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
-                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(asked, Is.True);
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(work.original));
+                Assert.That(untitled.IsValid() && untitled.isLoaded, Is.True, "the untitled scene is gone");
+                Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(untitled));
+                Assert.That(SceneManager.GetSceneByPath(work.mainPath).isLoaded, Is.True, "main.unity was not loaded again");
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False);
+            }
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void PuttingBackKeepsTheSceneSetup(string version) {
+            using (var work = Prepare(version)) {
+                EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(work.listedPath), false);
+                var (unrelatedPath, _) = Unrelated(work);
+                SceneManager.SetActiveScene(SceneManager.GetSceneByPath(work.mainPath));
+                var setup = new[] { (work.mainPath, true, true), (work.listedPath, false, false), (unrelatedPath, true, false) };
+                Assert.That(ProjectSceneSetup(), Is.EqualTo(setup));
+                var hashes = Fixtures.Hashes(work.dir);
+                PrefabMigrationTemporaryCopy.Create(work.assetPaths);
+                File.AppendAllText(work.mainPath, "\n");
+
+                Assert.That(PrefabMigrationTemporaryCopy.Restore(EditorSceneManager.GetSceneManagerSetup()), Is.True);
+
+                Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(hashes));
+                Assert.That(ProjectSceneSetup(), Is.EqualTo(setup));
             }
         }
 
@@ -1203,17 +1352,58 @@ namespace VF.Tests {
             });
         }
 
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AListOfCopiesThatLostALineIsNotPutBack(string version) {
+            ADamagedListOfCopiesIsNotPutBack(version, (entries, seal) => entries.Skip(1).Concat(seal));
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AListOfCopiesWithALineInPlaceOfAnotherIsNotPutBack(string version) {
+            ADamagedListOfCopiesIsNotPutBack(version, (entries, seal) => entries.Skip(1).Append(entries.Last()).Concat(seal));
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void ASealedListOfCopiesThatNamesOneTwiceIsNotPutBack(string version) {
+            ADamagedListOfCopiesIsNotPutBack(version, (entries, seal) => {
+                var twice = entries.Append(entries.Last()).ToList();
+                using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                    var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", twice)));
+                    return twice.Append("sealed\t" + System.BitConverter.ToString(hash).Replace("-", ""));
+                }
+            });
+        }
+
+        [TestCaseSource(typeof(Fixtures), nameof(Fixtures.Versions))]
+        public void AListOfCopiesWhoseLastPathWasCutShortIsNotPutBack(string version) {
+            ADamagedListOfCopiesIsNotPutBack(version, (entries, seal) => {
+                var last = entries.Last();
+                return entries.Take(entries.Count - 1).Append(last.Substring(0, last.Length - 1)).Concat(seal);
+            });
+        }
+
+        private static void ADamagedListOfCopiesIsNotPutBack(
+            string version, System.Func<List<string>, List<string>, IEnumerable<string>> damage
+        ) {
+            ADamagedTemporaryCopyIsNotPutBack(version, _ => {
+                var ready = PrefabMigrationTemporaryCopy.Dir + "/ready";
+                var lines = File.ReadAllLines(ready).ToLookup(line => line.StartsWith("sealed\t"));
+                File.WriteAllLines(ready, damage(lines[false].ToList(), lines[true].ToList()));
+            });
+        }
+
         private static void ADamagedTemporaryCopyIsNotPutBack(string version, System.Action<string> damage) {
             using (var work = Prepare(version)) {
                 Interrupt(work);
                 var interrupted = Fixtures.Hashes(work.dir);
                 damage(Directory.GetFiles(PrefabMigrationTemporaryCopy.Dir + "/files", "*", SearchOption.AllDirectories)
                     .OrderBy(f => f, System.StringComparer.Ordinal).Last());
+                var copy = HashesOfCopy();
 
                 PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true);
 
                 Assert.That(Fixtures.Hashes(work.dir), Is.EqualTo(interrupted));
                 Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+                Assert.That(HashesOfCopy(), Is.EqualTo(copy));
             }
         }
 
@@ -1249,6 +1439,12 @@ namespace VF.Tests {
 
                 Assert.That(HashesOfCopy(), Is.EqualTo(before));
                 Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
+
+                File.WriteAllText(PrefabMigrationTemporaryCopy.Dir + "/done", "");
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.False, "a copy that has been dealt with");
+                PrefabMigrationTemporaryCopy.Create(files);
+                Assert.That(HashesOfCopy(), Is.EqualTo(before));
+                Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True, "the new copy");
             }
         }
 
@@ -1400,9 +1596,14 @@ namespace VF.Tests {
             Application.LogCallback collect = (message, trace, type) => {
                 if (type == LogType.Exception) exceptions.Add(message);
             };
-            var switched = 0;
-            EditorSceneManager.NewSceneCreatedCallback onCreated = (scene, setup, mode) => switched++;
+            var events = new List<string>();
             using (var work = Prepare(version)) {
+                EditorSceneManager.SceneClosedCallback onClosed = scene => {
+                    if (scene.path == work.mainPath) events.Add("closed");
+                };
+                EditorSceneManager.SceneOpenedCallback onOpened = (scene, mode) => {
+                    if (scene.path == work.mainPath) events.Add("opened " + mode);
+                };
                 var setup = EditorSceneManager.GetSceneManagerSetup();
                 PrefabMigrationTemporaryCopy.Create(work.assetPaths);
                 work.lockedFile = Path.Combine(work.dir, Path.GetFileName(work.assetPaths[0]));
@@ -1410,18 +1611,20 @@ namespace VF.Tests {
                 File.SetAttributes(work.lockedFile, FileAttributes.ReadOnly);
 
                 Application.logMessageReceived += collect;
-                EditorSceneManager.newSceneCreated += onCreated;
+                EditorSceneManager.sceneClosed += onClosed;
+                EditorSceneManager.sceneOpened += onOpened;
                 try {
                     Assert.DoesNotThrow(() => PrefabMigrationTemporaryCopy.RecoverInterrupted(_ => true));
                 } finally {
                     Application.logMessageReceived -= collect;
-                    EditorSceneManager.newSceneCreated -= onCreated;
+                    EditorSceneManager.sceneClosed -= onClosed;
+                    EditorSceneManager.sceneOpened -= onOpened;
                 }
 
                 Assert.That(Directory.Exists(PrefabMigrationTemporaryCopy.Dir), Is.True);
                 Assert.That(PrefabMigrationTemporaryCopy.Pending, Is.True);
                 Assert.That(exceptions, Has.Some.Contain("UnauthorizedAccess"), "the copy back did not fail on the read-only file");
-                Assert.That(switched, Is.GreaterThan(0), "the scenes were never switched, so the restore of them is not shown");
+                Assert.That(events, Is.EqualTo(new[] { "closed", "opened Additive" }), "main.unity was not unloaded and loaded again");
                 var after = EditorSceneManager.GetSceneManagerSetup();
                 Assert.That(
                     after.Select(s => (s.path, s.isLoaded, s.isActive)),

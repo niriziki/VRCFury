@@ -374,10 +374,10 @@ namespace VfStubTests {
         }
 
         [Test]
-        public void TheTemporaryCopyHasItsOwnFolder() {
+        public void TheTemporaryCopyIsTheOneSpsNdmfUses() {
             var type = Type.GetType("VF.Prefabs.PrefabMigrationTemporaryCopy, VRCFury-Editor-Common");
             var dir = (string)type.GetField("Dir", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
-            Assert.That(dir, Is.EqualTo("Library/VfStub/MigrationTemporaryCopy"));
+            Assert.That(dir, Is.EqualTo("Library/SpsNdmf/MigrationTemporaryCopy"));
         }
 
         [Test]
