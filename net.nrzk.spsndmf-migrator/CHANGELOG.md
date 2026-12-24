@@ -8,6 +8,12 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.0.2] - 2026-12-24
+### Fixed / 修正
+- Fixed an SPS Socket losing its light offset and guided path tangents when it is converted from an older VRCFury that stores them in world units. The converted socket was treated as already up to date, so the old values were ignored.
+
+  ライトのオフセットやガイドパスの接線をワールド単位で保存する古い VRCFury から SPS Socket を変換すると、それらの値が失われる問題を修正しました。変換後の Socket が最新の形式として扱われ、古い値が無視されていました。
+
 ## [1.0.1] - 2026-09-24
 ### Fixed / 修正
 - Fixed the **Enable SPS** action losing its plug when plugs and sockets are converted between VRCFury and SPS for NDMF. The reference now follows the converted plug in both directions, including on the build-time conversion of VRCFury Stub components. A plug outside the conversion is still listed as a warning in the Migrator window's result.

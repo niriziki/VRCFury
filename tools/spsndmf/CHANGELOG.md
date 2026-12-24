@@ -8,6 +8,42 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.4] - 2026-12-24
+Everything in this version concerns **Allow Editing on Prefab Instances**, which is off by default, and **Migrate Project Data**.
+
+このバージョンの変更は、すべて **Allow Editing on Prefab Instances**（既定ではオフ）と **Migrate Project Data** に関するものです。
+
+### Fixed / 修正
+- Fixed **Migrate Project Data** losing values that prefab instances override. It could happen with prefab variants, with prefabs placed inside other prefabs, and with scenes that are listed in the Hierarchy but not loaded. The command could also leave overrides of actions that nobody had made. It now works out everything it will rewrite before it writes anything, checks every component after saving, and puts every file back to its state before the migration when saving fails or a component does not match.
+
+  **Migrate Project Data** が、プレハブインスタンスでオーバーライドしていた値を失うことがある問題を修正しました。プレハブバリアント、ほかのプレハブの中に置いたプレハブ、Hierarchy に並んでいるがロードされていないシーンで起きることがありました。誰も加えていないアクションのオーバーライドが残ることもありました。書き換える内容を、書き換える前にすべて調べるようにしました。保存したあとにすべてのコンポーネントを確かめ、保存の失敗や食い違いがあれば、すべてのファイルを移行前の状態に戻します。
+- Fixed **Migrate Project Data** passing over SPS Sockets whose light offset and guided path tangents are still stored in the old world units. They were treated as up to date.
+
+  **Migrate Project Data** が、ライトのオフセットやガイドパスの接線を古いワールド単位のまま保存している SPS Socket を、移行せずに見過ごす問題を修正しました。最新の形式として扱われていました。
+- Fixed values that prefab instances override being lost when a prefab with data in an old format was opened in Prefab Mode while **Allow Editing on Prefab Instances** was on.
+
+  **Allow Editing on Prefab Instances** がオンのとき、古い形式のデータを持つプレハブを Prefab モードで開くと、プレハブインスタンスでオーバーライドしていた値が失われることがある問題を修正しました。
+- Depth Animations can no longer be added, removed or reordered on a prefab instance, only in the prefab itself. After such a change, editing the actions in the prefab could leave the component on the instance unreadable. An instance that was already changed this way in an earlier version stays at risk. To clear it, right-click the component in the Inspector and choose **Modified Component > Revert**, which discards every change made to that component on the instance.
+
+  Depth Animations の項目の追加・削除・並べ替えを、プレハブインスタンスではできないようにし、元のプレハブでのみ行えるようにしました。プレハブインスタンスで行うと、あとで元のプレハブのアクションを変えたときに、プレハブインスタンスのコンポーネントを読み込めなくなることがあったためです。以前のバージョンですでに追加・削除・並べ替えをしたプレハブインスタンスには、この恐れが残っています。解消するには、インスペクタでコンポーネントを右クリックし、**Modified Component > Revert** を選んでください。そのプレハブインスタンスでそのコンポーネントに加えた変更は、すべて破棄されます。
+
+### Changed / 変更
+- **Migrate Project Data** shows how many prefabs, scenes and components it will rewrite, and asks again before it writes anything.
+
+  **Migrate Project Data** は、書き換えるプレハブ・シーン・コンポーネントの数を表示し、書き換える前にもう一度確認します。
+- If Unity quits while **Migrate Project Data** is saving, the next start asks whether to put the files back to their state before the migration.
+
+  **Migrate Project Data** の保存中に Unity が終了した場合、次に Unity を開いたときに、移行前の状態に戻すかどうかを尋ねます。
+- **Migrate Project Data** does not start in Play mode, while a prefab is open in Prefab Mode, or when a file it has to rewrite is read-only.
+
+  **Migrate Project Data** は、Play モード中、プレハブを Prefab モードで開いている間、書き換える対象に読み取り専用のファイルがあるときは、開始しません。
+- A component that cannot be migrated no longer stops the whole run. That component, and every component that comes from the same prefab, are left as they are, and the rest is migrated.
+
+  移行できないコンポーネントがあっても、全体を中止しなくなりました。そのコンポーネントと、同じプレハブに由来するコンポーネントをそのままにして、残りを移行します。
+- **Allow Editing on Prefab Instances** can be turned off only when no prefab instance still overrides a value of an SPS component. Turning it off with overrides left would lose them at the next update that changes the data format.
+
+  **Allow Editing on Prefab Instances** をオフに戻せるのは、SPS コンポーネントの値をオーバーライドしているプレハブインスタンスが 1 つも残っていないときだけになりました。残ったままオフにすると、次にデータ形式が変わる更新で、その値が失われるためです。
+
 ## [1.1442.3] - 2026-12-18
 ### Changed / 変更
 - SPS no longer stops the build when the avatar has more than 256 contacts or more than 8192 expression parameters. SPS runs before Modular Avatar and the other tools in the build, so what it counted was the avatar before they changed it, not the avatar that is uploaded. The warning dialog that the same check showed in Play mode and in other builds that are not an upload no longer appears either.

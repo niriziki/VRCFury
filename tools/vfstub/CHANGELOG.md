@@ -8,6 +8,12 @@ Only versions that have a published release are listed.
 
 公開リリースのあるバージョンのみを掲載しています。
 
+## [1.1442.4] - 2026-12-24
+### Fixed / 修正
+- **Allow Editing on Prefab Instances** and **Migrate Project Data** in the **Tools/VRCFury Stub** menu get the same fixes and changes as in SPS for NDMF 1.1442.4, including the fix for losing values that prefab instances override. An instance on which Depth Animations were already added, removed or reordered needs attention: see the SPS for NDMF 1.1442.4 changelog.
+
+  **Tools/VRCFury Stub** メニューの **Allow Editing on Prefab Instances** と **Migrate Project Data** に、SPS for NDMF 1.1442.4 と同じ修正と変更を加えました。プレハブインスタンスでオーバーライドしていた値を失うことがある問題の修正を含みます。すでに Depth Animations の項目を追加・削除・並べ替えしたプレハブインスタンスには注意が必要です。SPS for NDMF 1.1442.4 の更新履歴を参照してください。
+
 ## [1.1442.3] - 2026-12-18
 ### Changed / 変更
 - Version bump to keep the release line aligned with SPS for NDMF 1.1442.3.
