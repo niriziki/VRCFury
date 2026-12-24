@@ -1,11 +1,14 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 using VF.Model;
@@ -371,6 +374,47 @@ namespace VfStubTests {
             var filePath = type.GetCustomAttributes(true).First(a => a.GetType().Name == "FilePathAttribute");
             var path = (string)filePath.GetType().GetProperty("filepath", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(filePath);
             Assert.That(path, Does.EndWith("ProjectSettings/VfStubPrefabInstanceMode.asset"));
+        }
+
+        [Test]
+        public void TheTemporaryCopyIsTheOneSpsNdmfUses() {
+            var type = Type.GetType("VF.Prefabs.PrefabMigrationTemporaryCopy, VRCFury-Editor-Common");
+            var dir = (string)type.GetField("Dir", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
+            Assert.That(dir, Is.EqualTo("Library/SpsNdmf/MigrationTemporaryCopy"));
+        }
+
+        [Test]
+        public void SpsNdmfSeesAPendingCopyOfTheStub() {
+            const string dir = "Library/SpsNdmf/MigrationTemporaryCopy";
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            Type SpsNdmf(string name) => AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("SpsNdmf.Prefabs." + name)).FirstOrDefault(t => t != null);
+            var stubCopy = Type.GetType("VF.Prefabs.PrefabMigrationTemporaryCopy, VRCFury-Editor-Common");
+            var copy = SpsNdmf("PrefabMigrationTemporaryCopy");
+            var migration = SpsNdmf("PrefabMigration");
+            if (copy == null) Assert.Ignore("SPSNDMF is not loaded");
+            Assert.That(Directory.Exists(dir), Is.False, dir + " already exists; deal with it before running the tests");
+
+            // An untitled scene is a reason of its own to refuse, which would hide the one tested here.
+            var untitled = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                .FirstOrDefault(s => string.IsNullOrEmpty(s.path));
+            if (untitled.IsValid() && untitled.isDirty) Assert.Ignore("An untitled scene with unsaved changes is open");
+            var closed = untitled.IsValid() && EditorSceneManager.CloseScene(untitled, true);
+            try {
+                var file = TempDir + "/held.txt";
+                File.WriteAllText(file, "held");
+                stubCopy.GetMethod("Create", flags).Invoke(null, new object[] { new[] { file } });
+
+                Assert.That(copy.GetProperty("Pending", flags).GetValue(null), Is.True);
+                var pending = SpsNdmf("SpsLocalization").GetMethod("Get", new[] { typeof(string) })
+                    .Invoke(null, new object[] { "prefabMigration.mode.pending" });
+                Assert.That(migration.GetMethod("CannotDisableReason", flags).Invoke(null, null), Is.Not.Null.And.EqualTo(pending));
+                var outcome = migration.GetMethod("MigrateProject", flags).Invoke(null, new object[] { null, null });
+                Assert.That(outcome.GetType().GetField("refused").GetValue(outcome), Does.Contain(Path.GetFullPath(dir)));
+            } finally {
+                stubCopy.GetMethod("Discard", flags).Invoke(null, null);
+                if (closed) EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            }
         }
 
         [Test]

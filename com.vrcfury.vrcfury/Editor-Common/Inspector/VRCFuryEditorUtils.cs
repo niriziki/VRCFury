@@ -30,6 +30,8 @@ namespace VF.Inspector {
                 return Error("List is not an array");
             }
 
+            var entriesLocked = VF.Prefabs.PrefabInstanceMode.LocksEntries(list);
+
             void OnClickPlus() {
                 if (onPlus != null) {
                     onPlus();
@@ -88,7 +90,7 @@ namespace VF.Inspector {
 #if UNITY_2021_2_OR_NEWER
             var listView = new ListView();
             listView.AddToClassList("vfList__listView");
-            listView.reorderable = true;
+            listView.reorderable = !entriesLocked;
             listView.reorderMode = ListViewReorderMode.Animated;
             listView.virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight;
             listView.showBorder = true;
@@ -100,7 +102,7 @@ namespace VF.Inspector {
 
             listView.makeItem = () => {
                 VisualElement field = renderItem == null ? new PropertyField() : new VisualElement();
-                CreateRightClickMenu(field);
+                if (!entriesLocked) CreateRightClickMenu(field);
                 return field;
             };
             listView.bindItem = (element, i) => {
@@ -131,7 +133,7 @@ namespace VF.Inspector {
             });
 
             output.Add(listView);
-            output.Add(footer);
+            if (!entriesLocked) output.Add(footer);
 #else
             var entriesContainer = new VisualElement()
                 .Border(1)
@@ -736,6 +738,10 @@ namespace VF.Inspector {
                 tooltip: tooltip,
                 fieldOverride: enabledCheckbox
             ));
+            if (VF.Prefabs.PrefabInstanceMode.LocksEntries(depthActionsList)) {
+                enabledCheckbox.SetEnabled(false);
+                container.Add(Info(VF.Prefabs.SpsLocalization.Get("prefabMigration.actionsLocked")));
+            }
             var section = Section(sectionTitle);
             section.Add(sectionBody);
             container.Add(section);
